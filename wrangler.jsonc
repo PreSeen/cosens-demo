@@ -19,7 +19,7 @@
     "DEMO_MEMORY_VIA_GATEWAY": "true",
     "DEMO_ACCOUNT_BASE": "https://api.cosens.ai",
     "DEMO_OAUTH_BASE": "https://api.cosens.ai",
-    "DEMO_OAUTH_RESOURCE": "https://memory.cosens.ai",
+    "DEMO_OAUTH_RESOURCE": "https://rsi.cosens.ai/mcp",
     "DEMO_RSI_BASE": "https://rsi.cosens.ai/api",
     "DEMO_LLM_BASE": "https://llm.cosens.ai/v1",
     "DEMO_LLM_MODEL": "deepseek-flash",
