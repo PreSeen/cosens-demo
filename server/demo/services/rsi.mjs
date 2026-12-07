@@ -1,4 +1,4 @@
-// RSI client through the gateway (cfg.rsiBase already ends in /api). The visitor's OAuth access
+// RSI client through the gateway (cfg.rsiBase already ends in /api/rsi). The visitor's OAuth access
 // token is sent with X-Auth-Type: mcp_access_token; the gateway resolves X-Virtual-User-Id.
 import {ServiceError, callService} from '../http.mjs';
 
