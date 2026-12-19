@@ -1,10 +1,10 @@
-// Memory client through the CoSens SDK (cosens/web) at ${cfg.memoryBase}/memory, directly or through the RSI gateway
+// Memory client through the CoSens SDK (cosens-sdk/web) at ${cfg.memoryBase}/memory, directly or through the RSI gateway
 // (cfg.memoryViaGateway, memoryBase = the gateway's /api base). The SDK sends the OAuth access token with X-Auth-Type
 // (and X-CoSens-Auth-Type): mcp_access_token. A PDF or Word file is stored in the file service (cfg.accountBase) first,
 // then submitted as a Memory document. Graph stats are a direct-Memory /v1 route with no SDK function and no gateway
 // route: called directly (Memory detects the OAuth access token from its claims, so no auth-type header is sent), and
 // refused through the gateway without a call. Every call selects the demo VU.
-import {MemoryError, documentUpload, getDocumentBatch, getMemoryItems, getMemoryJob, memoryIngest, memoryRecall} from 'cosens/web';
+import {MemoryError, documentUpload, getDocumentBatch, getMemoryItems, getMemoryJob, memoryIngest, memoryRecall} from 'cosens-sdk/web';
 import {ServiceError, callSdk, callService, upstreamServiceError} from '../http.mjs';
 
 const SERVICE = 'memory';

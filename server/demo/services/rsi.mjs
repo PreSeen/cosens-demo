@@ -1,7 +1,7 @@
-// RSI client: the CoSens SDK's web CloudClient (cosens/web) with the visitor's OAuth access token
+// RSI client: the CoSens SDK's web CloudClient (cosens-sdk/web) with the visitor's OAuth access token
 // (X-Auth-Type: mcp_access_token); the gateway resolves X-Virtual-User-Id. The client selects its gateway by
 // region, so cfg.rsiBase must be one of the CoSens gateways' /api/rsi addresses below.
-import {CloudClient} from 'cosens/web';
+import {CloudClient} from 'cosens-sdk/web';
 import {ConfigError} from '../config.mjs';
 import {ServiceError, callSdk} from '../http.mjs';
 

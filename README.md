@@ -22,7 +22,7 @@ own token, and each run creates a Virtual User in the visitor's account.
 - `apps/demo/`: the pages (TypeScript, Vite)
 - `functions/`: Cloudflare Pages Functions (page gate and `/api/demo/*`)
 - `server/demo/`: the calls to Memory, RSI, the model gateway and accounts; Memory, RSI and Virtual Users go through
-  the CoSens TypeScript SDK's `cosens/web` entry point, and `DEMO_RSI_BASE` must be a CoSens RSI gateway
+  the CoSens TypeScript SDK's `cosens-sdk/web` entry point, and `DEMO_RSI_BASE` must be a CoSens RSI gateway
   (`https://rsi.cosens.ai/api/rsi` or `https://rsi-dev.cosens.ai/api/rsi`)
 - `content/demos/investor/`: the demo documents
 - `tests/`: run against fake services, no account needed

@@ -1,6 +1,6 @@
 // Account service client: Virtual User create/list/get with the visitor's OAuth access token, through the CoSens SDK
-// (cosens/web), which unwraps the {requestId, timestamp, data, error} envelope.
-import {createVirtualUser as sdkCreate, getVirtualUser as sdkGet, listVirtualUsers as sdkList} from 'cosens/web';
+// (cosens-sdk/web), which unwraps the {requestId, timestamp, data, error} envelope.
+import {createVirtualUser as sdkCreate, getVirtualUser as sdkGet, listVirtualUsers as sdkList} from 'cosens-sdk/web';
 import {ServiceError, callSdk} from '../http.mjs';
 
 const SERVICE = 'account';

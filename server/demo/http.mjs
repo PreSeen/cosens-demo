@@ -1,5 +1,5 @@
 // Response helpers and the one place that calls upstream services and maps their errors for the browser.
-import {DocumentSubmissionError, MemoryError, RSIError, UploadOutcomeError, VirtualUserError} from 'cosens/web';
+import {DocumentSubmissionError, MemoryError, RSIError, UploadOutcomeError, VirtualUserError} from 'cosens-sdk/web';
 import {ConfigError} from './config.mjs';
 import {DEFAULT_LOCALE, hasMessage, t} from '../../shared/i18n.mjs';
 import {scrubMessage} from './scrub.mjs';
@@ -91,7 +91,7 @@ export function transportError(service, err, what = '') {
 }
 
 /**
- * A ServiceError for an error thrown by the CoSens SDK (cosens/web), from its code and HTTP status:
+ * A ServiceError for an error thrown by the CoSens SDK (cosens-sdk/web), from its code and HTTP status:
  * - no HTTP answer: code timeout -> status 0 upstream_timeout; network_error (RSI: service_unavailable) -> status 0
  *   upstream_unavailable;
  * - invalid_response (a 2xx reply of the wrong shape) -> 502 invalid_response;
