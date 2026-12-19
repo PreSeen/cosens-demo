@@ -1,5 +1,5 @@
 // Response helpers and the one place that calls upstream services and maps their errors for the browser.
-import {MemoryError, RSIError, VirtualUserError} from 'cosens/web';
+import {DocumentSubmissionError, MemoryError, RSIError, UploadOutcomeError, VirtualUserError} from 'cosens/web';
 import {ConfigError} from './config.mjs';
 import {DEFAULT_LOCALE, hasMessage, t} from '../../shared/i18n.mjs';
 import {scrubMessage} from './scrub.mjs';
@@ -91,19 +91,30 @@ export function transportError(service, err, what = '') {
 }
 
 /**
- * A ServiceError for an error thrown by the CoSens SDK (cosens/web): an SDK error with an HTTP status keeps that status
- * (502 when the service answered 2xx/3xx), its code (http_<status> when the answer had none) and its message; an SDK
- * error without a status, or an abort or timeout, is a transport error (status 0). RSI's 422 invalid_request arrives as
- * a TypeError with a status. Any other error (bad input caught by the SDK) is returned unchanged.
+ * A ServiceError for an error thrown by the CoSens SDK (cosens/web), from its code and HTTP status:
+ * - no HTTP answer: code timeout -> status 0 upstream_timeout; network_error (RSI: service_unavailable) -> status 0
+ *   upstream_unavailable;
+ * - invalid_response (a 2xx reply of the wrong shape) -> 502 invalid_response;
+ * - an HTTP error answer keeps its status and code (http_<status> when it had none); 502 for a 2xx/3xx answer.
+ * RSI's 422 invalid_request arrives as a TypeError with a status. A failed document upload whose error the SDK could not
+ * annotate is wrapped (UploadOutcomeError, DocumentSubmissionError) and mapped by its cause. Any other error (bad input
+ * the SDK refused) is returned unchanged.
  * @param {'memory'|'rsi'|'account'} service @param {unknown} err
  */
 export function sdkServiceError(service, err) {
   if (err instanceof ServiceError) return err;
+  if (err instanceof UploadOutcomeError || err instanceof DocumentSubmissionError) return sdkServiceError(service, err.cause);
   const sdk = err instanceof MemoryError || err instanceof RSIError || err instanceof VirtualUserError;
-  const status = err?.status;
-  if ((sdk && !Number.isInteger(status)) || err?.name === 'AbortError' || err?.name === 'TimeoutError') return transportError(service, err);
-  if (sdk || (err instanceof TypeError && Number.isInteger(status))) {
-    const code = err.code || (sdk ? `http_${status}` : 'invalid_request');
+  const status = Number.isInteger(err?.status) ? err.status : null;
+  if (sdk && status === null && err.code === 'timeout') {
+    return new ServiceError(service, 0, 'upstream_timeout', scrubMessage(`${serviceName(service)} timeout: ${err.message}`));
+  }
+  if (sdk && status === null && (err.code === 'network_error' || err.code === 'service_unavailable')) {
+    return new ServiceError(service, 0, 'upstream_unavailable', scrubMessage(`${serviceName(service)} unreachable: ${err.message}`));
+  }
+  if (sdk && err.code === 'invalid_response') return upstreamServiceError(service, 502, 'invalid_response', err.message);
+  if (sdk || (err instanceof TypeError && status !== null)) {
+    const code = err.code || (status === null ? 'upstream_error' : sdk ? `http_${status}` : 'invalid_request');
     return upstreamServiceError(service, status >= 400 ? status : 502, code, err.message);
   }
   return err;

@@ -5,8 +5,7 @@ import {addScrubTerms} from './scrub.mjs';
  * oauthBase: the OAuth authorization server (`/oauth2/{authorize,token,register,revoke}`), default the account base.
  * oauthResource: the OAuth `resource` (token audience), default `${memoryBase}/mcp/`.
  * memoryViaGateway: Memory is reached through the RSI gateway (memoryBase is then the gateway's /api base). The
- * gateway forwards only /memory/ingest, /memory/recall, /memory/items and /memory/jobs/{id}, so the step 1 graph
- * stats and the PDF/Word document upload are not available.
+ * gateway forwards the SDK's /memory routes only, so the step 1 graph stats are not available.
  * @typedef {{memoryBase:string, accountBase:string, oauthBase:string, oauthResource:string, memoryViaGateway:boolean, rsiBase:string, llmBase:string, llmModel:string, scopes:string, clientId:string|null, secret:string, kv:any}} Config
  */
 

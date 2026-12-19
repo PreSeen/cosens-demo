@@ -2,7 +2,8 @@
 // DEMO_SESSION_SECRET is a secret: wrangler pages secret put DEMO_SESSION_SECRET --project-name cosens-demo.
 // DEMO_PRIVATE_NAMES (optional secret) lists names that must never appear in an error shown to a visitor.
 // DEMO_OAUTH_CLIENT_ID is the first-party OAuth client (not a secret); only that client gets the service scopes.
-// Memory is reached through the RSI gateway (DEMO_MEMORY_VIA_GATEWAY), which takes Markdown and text uploads only.
+// Memory is reached through the RSI gateway (DEMO_MEMORY_VIA_GATEWAY), which has no graph stats; PDF and Word files are
+// stored in the file service at DEMO_ACCOUNT_BASE, then submitted to Memory through the gateway.
 {
   "name": "cosens-demo",
   "pages_build_output_dir": "./dist",

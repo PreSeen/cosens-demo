@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analysisErrorMessage, analyzedRun, displayRunName, applyLiveEvent, assignMethodFiles, bpTitle, canRetry, chineseQuotes, chipsFor, classifyFile, createSseParser, deliverCheck,
-  emptyLive, errorMessage, guessMethodSlot, heroForRun, hubRunsText, isTextOnlyRefusal, loginErrorBanner, loginErrorMessage, memoryView, methodPhases,
+  emptyLive, errorMessage, guessMethodSlot, heroForRun, hubRunsText, loginErrorBanner, loginErrorMessage, memoryView, methodPhases,
   ownFileCheck, projectPhases, projectView, reportView, roleLabel, runStepText, sentence, serviceLabel, stageOf, validateAssignments,
 } from '../apps/demo/src/lib/logic.mjs';
 import {renderMarkdown} from '../apps/demo/src/lib/markdown.ts';
@@ -153,15 +153,11 @@ test('classifyFile refuses with English messages and the limits read in English'
   assert.deepEqual(classifyFile({name: 'a.md', size: 0}, 'memory'), {ok: false, kind: null, code: 'empty_file', message: '"a.md" is an empty file'});
   assert.equal(classifyFile({name: 'a.exe', size: 5}, 'memory').message, '"a.exe" cannot be uploaded: only Markdown, text, PDF and Word files are supported. Switch to one of these formats and drag it in again');
   assert.equal(classifyFile({name: 'a.pdf', size: 5}, 'method').message, '"a.pdf" cannot be uploaded: only Markdown and text files are supported. Save it as .md or .txt and drag it in again');
-  assert.equal(classifyFile({name: 'a.pdf', size: 5}, 'memory', {documents: false}).message, '"a.pdf" cannot be uploaded: this environment accepts only Markdown and text. Save it as .md or .txt and drag it in again');
+  assert.equal(classifyFile({name: 'a.pdf', size: 5}, 'memory').kind, 'document');
   assert.equal(classifyFile({name: 'big.md', size: 9 * 1024 * 1024}, 'memory').message, '"big.md" cannot exceed 2 million characters');
   assert.equal(classifyFile({name: 'big.pdf', size: 21 * 1024 * 1024}, 'memory').message, '"big.pdf" cannot exceed 20 MB');
   assert.equal(classifyFile({name: 'big.md', size: 5 * 1024 * 1024}, 'bp').message, '"big.md" cannot exceed 4 MB');
   assert.deepEqual(classifyFile({name: 'a.md', size: 5}, 'bp'), {ok: true, kind: 'text', code: null, message: ''});
-  // A gateway refusal written in either language is recognized, so no Retry is offered for it.
-  assert.equal(isTextOnlyRefusal('This environment accepts only Markdown and text. Save PDF and Word files as .md or .txt and upload them again.'), true);
-  assert.equal(isTextOnlyRefusal('这个环境只支持 Markdown 和文本，PDF 和 Word 请另存为 .md 或 .txt 再上传'), true);
-  assert.equal(isTextOnlyRefusal('The document could not be processed.'), false);
 });
 
 test('the report view and the live rows are English', () => {

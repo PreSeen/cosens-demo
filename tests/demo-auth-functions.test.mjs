@@ -100,7 +100,7 @@ test('login, callback, me and logout work end to end', async () => {
 
     const profile = await apiGate(context(cfg, '/api/demo/me', {cookie: sessionCookie(sid), next: (ctx) => me(ctx)}));
     assert.equal(profile.status, 200);
-    assert.deepEqual(await profile.json(), {email: 'visitor@example.com', accountId: 'acct_42', memory: {documents: true, stats: true}});
+    assert.deepEqual(await profile.json(), {email: 'visitor@example.com', accountId: 'acct_42', memory: {stats: true}});
     assert.match(profile.headers.get('Cache-Control'), /no-store/);
     assert.equal(profile.headers.get('X-Robots-Tag'), 'noindex, nofollow');
 
@@ -310,12 +310,12 @@ test('API gate turns handler errors and configuration errors into JSON errors', 
   assert.equal((await broken.json()).error.code, 'config_missing');
 });
 
-test('me tells the page that Memory through the gateway takes no PDF or Word and has no stats', async () => {
+test('me tells the page that Memory through the gateway has no stats', async () => {
   const cfg = testConfig({memoryBase: 'https://rsi.test/api', memoryViaGateway: true, oauthResource: 'https://rsi.test/mcp'});
   const sid = await seedSession(cfg, {sid: 'sid-gw', accountId: 'acct_gw', email: 'gw@example.com'});
   const response = await apiGate(context(cfg, '/api/demo/me', {cookie: sessionCookie(sid), next: (ctx) => me(ctx)}));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {email: 'gw@example.com', accountId: 'acct_gw', memory: {documents: false, stats: false}});
+  assert.deepEqual(await response.json(), {email: 'gw@example.com', accountId: 'acct_gw', memory: {stats: false}});
 });
 
 test('me answers 401 when it is reached without a session', async () => {

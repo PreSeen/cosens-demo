@@ -6,7 +6,7 @@ import { queryHtml } from './report';
 import {
   bpTitle, esc, escDates, fmtTime, sentence, stepStates, memoryView, methodFilesComplete, methodStatus, projectOf, projectView, stem,
   type AssignRow, type HeroView, type LiveState, type Stage,
-  isTextOnlyRefusal, roleLabel,
+  roleLabel,
 } from '../lib/logic.mjs';
 
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
@@ -38,24 +38,23 @@ export function setStepButtons(stage: Stage, ring: number): void {
 export const fileChips = (names: string[], cls = ''): string => `<div class="files">${names.map(name => `<span class="file ${cls}" title="${esc(name)}">${esc(stem(name))}</span>`).join('')}</div>`;
 
 /**
- * What step 1 can take here, from GET /api/demo/me memory: Memory through the gateway takes no PDF or Word and records
- * no stats. Both stay on until the account reply says otherwise; the server refuses a PDF either way.
+ * What step 1 shows here, from GET /api/demo/me memory: Memory through the gateway records no stats. Stats stay on until
+ * the account reply says otherwise.
  */
-export const memoryCaps = { documents: true, stats: true };
-export function setMemoryCaps(caps: { documents?: boolean; stats?: boolean } | null | undefined): void {
-  memoryCaps.documents = caps?.documents !== false;
+export const memoryCaps = { stats: true };
+export function setMemoryCaps(caps: { stats?: boolean } | null | undefined): void {
   memoryCaps.stats = caps?.stats !== false;
 }
 
 const TEXT_ACCEPT = '.md,.markdown,.txt';
 const ACCEPT: Record<GroupId, string> = { memory: `${TEXT_ACCEPT},.pdf,.doc,.docx`, method: TEXT_ACCEPT, bp: TEXT_ACCEPT };
-export const acceptFor = (gid: GroupId): string => gid === 'memory' && !memoryCaps.documents ? TEXT_ACCEPT : ACCEPT[gid];
+export const acceptFor = (gid: GroupId): string => ACCEPT[gid];
 // HTML: each file type stays on one line with its own limit, and each hint names its step, so the different limits read as intended.
 // One line per file type with its own limit, the step named on the first (kept with what follows), the privacy
 // sentence on its own line.
 const acceptLine = (key: string): string => `<span class="nobr">${esc(t(`${key}.lead`))}</span> ${esc(t(`${key}.rest`))}`;
 const acceptLines = (group: GroupId): string[] => {
-  if (group === 'memory') return [acceptLine('upload.memory'), ...(memoryCaps.documents ? [esc(t('upload.memory.docs'))] : [])];
+  if (group === 'memory') return [acceptLine('upload.memory'), esc(t('upload.memory.docs'))];
   return [acceptLine(`upload.${group}`)];
 };
 /** Where the visitor's files go: the run's own new space, or an existing space that everyone it is shared with can read. */
@@ -83,7 +82,7 @@ export function memoryCard(run: Run, canAdd: boolean): string {
   const stats = v.statsPanel === 'none' ? '' : `<div class="stats">${stat(v.stats?.people, t('stat.people'))}${stat(v.stats?.organizations, t('stat.organizations'))}${stat(v.stats?.relations, t('stat.relations'))}</div>`;
   const chips = v.files.map(f => `<span class="file ${f.state === 'committed' ? 'ok' : f.state === 'failed' ? 'err' : ''}" title="${esc(f.name)}">${esc(f.label)}</span>`).join('');
   const failed = v.files.filter(f => f.state === 'failed');
-  const failedList = failed.length ? `<ul class="failed">${failed.map(f => `<li>${esc(f.label)}${esc(t('common.colon'))}${esc(f.error || t('memory.not_written'))}${isTextOnlyRefusal(f.error) ? '' : `<button class="give" type="button" data-retry-file="${esc(f.name)}">${esc(t('common.retry'))}</button>`}</li>`).join('')}</ul>` : '';
+  const failedList = failed.length ? `<ul class="failed">${failed.map(f => `<li>${esc(f.label)}${esc(t('common.colon'))}${esc(f.error || t('memory.not_written'))}<button class="give" type="button" data-retry-file="${esc(f.name)}">${esc(t('common.retry'))}</button></li>`).join('')}</ul>` : '';
   const counts = `${t('memory.counts', { done: v.committed, total: v.total })}${v.failed ? t('memory.counts_failed', { n: v.failed }) : ''}${v.pending ? t('memory.counts_pending', { n: v.pending }) : ''}`;
   const note = running ? t('memory.note_running') : v.stats ? t('memory.note_stats') : '';
   return `<div class="card fade"><h3>${esc(v.title)}</h3><div class="bar"><i style="width:${v.percent}%"></i></div><div class="meta">${counts}</div><div class="files">${chips}</div>${stats}${failedList}${note ? `<p class="meta note">${esc(note)}</p>` : ''}${canAdd ? uploader('memory', t('upload.label.memory_more')) : ''}</div>`;

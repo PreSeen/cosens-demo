@@ -52,12 +52,10 @@ test('listVirtualUsers returns every VU from the data array', async () => {
   assert.equal(mock.calls[0].body, null);
 });
 
-// The SDK raises a reply without the expected fields without a status, as it does a network failure, so both are
-// transport errors (status 0).
 test('listVirtualUsers refuses a non-array data field', async () => {
   const cfg = testConfig();
   mock = installFetch([{method: 'GET', url: 'https://account.test/virtual-users', reply: () => envelope({items: []})}]);
-  await assert.rejects(listVirtualUsers(cfg, 'tok'), serviceError('account', 0, 'upstream_unavailable'));
+  await assert.rejects(listVirtualUsers(cfg, 'tok'), serviceError('account', 502, 'invalid_response'));
 });
 
 test('a network failure is an account transport error', async () => {
@@ -92,7 +90,7 @@ test('a 200 envelope carrying an error or no vuId is not accepted', async () => 
   mock = installFetch([{method: 'POST', url: 'https://account.test/virtual-users', reply: () => reply}]);
   await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 502, 'virtual_user_name_invalid'));
   reply = envelope({name: 'no id'});
-  await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 0, 'upstream_unavailable'));
+  await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 502, 'invalid_response'));
   reply = envelope({...RAW, vuId: ''});
   await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 502, 'invalid_response'));
 });

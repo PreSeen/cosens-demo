@@ -114,10 +114,17 @@ test('createExecution maps idempotency conflicts and validation errors', async (
   await assert.rejects(createExecution(cfg, 'oauth-token', VU, args), serviceError('rsi', 422, 'invalid_request'));
 });
 
-test('a network failure is an rsi transport error', async () => {
+test('a network failure, a timeout and a Recipe list of the wrong shape map to rsi ServiceErrors', async () => {
   const cfg = testConfig();
   mock = installFetch([]);
   await assert.rejects(getExecution(cfg, 'oauth-token', VU, 'execution_1'), serviceError('rsi', 0, 'upstream_unavailable'));
+  mock.restore();
+  mock = installFetch([
+    {method: 'GET', url: 'https://rsi.cosens.ai/api/rsi/executions/execution_1', reply: () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }},
+    {method: 'GET', url: 'https://rsi.cosens.ai/api/rsi/recipes', reply: () => ({recipes: []})},
+  ]);
+  await assert.rejects(getExecution(cfg, 'oauth-token', VU, 'execution_1'), serviceError('rsi', 0, 'upstream_timeout'));
+  await assert.rejects(listRecipes(cfg, 'oauth-token', VU, ['recipe_a']), serviceError('rsi', 502, 'invalid_response'));
 });
 
 test('DEMO_RSI_BASE must be a CoSens RSI gateway, which selects the SDK region', async () => {

@@ -133,38 +133,69 @@ test('graphStats returns zeros for an empty graph', async () => {
   assert.deepEqual(await graphStats(cfg, 'oauth-token', VU), {people: 0, organizations: 0, relations: 0});
 });
 
-test('uploadDocument sends multipart with only the file part and the VU header', async () => {
+const BATCH_FILE = {position: 0, file_id: 'file_1', document_id: 'doc_1', status: 'uploaded', stage: 'uploaded', recall_ready: false};
+const uploadRoutes = (memoryBase, memoryReply = () => ({ok: true, batch_id: 'batch_1', files_total: 1, files: [BATCH_FILE], rejected: []})) => [
+  {method: 'POST', url: 'https://account.test/v1/files', reply: () => Response.json({data: {file_id: 'file_1'}}, {status: 201})},
+  {method: 'POST', url: `${memoryBase}/memory/document/upload`, reply: memoryReply},
+];
+const PDF = {name: '尽调笔记.pdf', bytes: new TextEncoder().encode('%PDF-1.4 test'), mime: 'application/pdf'};
+
+test('uploadDocument stores the bytes in the file service, then submits the file id with no wait', async () => {
   const cfg = testConfig();
-  const response = {ok: true, document_id: 'doc_1', parser_job_id: 'p1', filename: '尽调笔记.pdf', status: 'uploaded', stage: 'uploaded'};
-  mock = installFetch([{method: 'POST', url: 'https://memory.test/v1/document/upload', reply: () => response}]);
-  const out = await uploadDocument(cfg, 'oauth-token', VU, {name: '尽调笔记.pdf', bytes: new TextEncoder().encode('%PDF-1.4 test'), mime: 'application/pdf'});
-  assert.deepEqual(out, response);
-  const call = mock.calls[0];
-  assert.equal(call.headers.get('authorization'), 'Bearer oauth-token');
-  assert.equal(call.headers.get('x-virtual-user-id'), VU);
-  assert.match(call.headers.get('content-type'), /^multipart\/form-data; boundary=/);
-  assert.match(call.body, /Content-Disposition: form-data; name="file"; filename="尽调笔记\.pdf"/);
-  assert.match(call.body, /Content-Type: application\/pdf/);
-  assert.match(call.body, /%PDF-1\.4 test/);
-  assert.equal((call.body.match(/Content-Disposition/g) ?? []).length, 1);
-  assert.doesNotMatch(call.body, /name="(graph_id|user_id)"/);
+  mock = installFetch(uploadRoutes('https://memory.test'));
+  assert.deepEqual(await uploadDocument(cfg, 'oauth-token', VU, PDF), {batchId: 'batch_1', fileId: 'file_1', file: BATCH_FILE});
+  const [store, submit] = mock.calls;
+  assert.equal(store.url, 'https://account.test/v1/files');
+  assertSdkHeaders(store, false);
+  assert.match(store.headers.get('content-type'), /^multipart\/form-data; boundary=/);
+  assert.match(store.body, /Content-Disposition: form-data; name="file"; filename="尽调笔记\.pdf"/);
+  assert.match(store.body, /Content-Type: application\/pdf/);
+  assert.match(store.body, /%PDF-1\.4 test/);
+  assert.doesNotMatch(store.body, /name="(graph_id|user_id)"/);
+  assert.equal(submit.url, 'https://memory.test/memory/document/upload');
+  assertSdkHeaders(submit, true);
+  assert.deepEqual(JSON.parse(submit.body), {file_ids: ['file_1'], wait_seconds: 0});
 });
 
-test('uploadDocument rejects a response without document_id', async () => {
+test('uploadDocument rejects a reply without batch_id or file entry', async () => {
   const cfg = testConfig();
-  mock = installFetch([{method: 'POST', url: 'https://memory.test/v1/document/upload', reply: () => ({ok: true})}]);
-  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, {name: 'a.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf'}), serviceError('memory', 502, 'invalid_response'));
+  let reply = {ok: true, files: [BATCH_FILE]};
+  mock = installFetch(uploadRoutes('https://memory.test', () => reply));
+  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), serviceError('memory', 502, 'invalid_response'));
+  reply = {ok: true, batch_id: 'batch_1', files: [], rejected: []};
+  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), serviceError('memory', 502, 'invalid_response'));
 });
 
-test('documentStatus posts document_ids and returns statuses; empty list makes no call', async () => {
+test('a refused document upload reports the file\'s own reason; a file service refusal keeps its status', async () => {
   const cfg = testConfig();
-  const statuses = [{document_id: 'doc_1', status: 'completed', stage: 'completed', recall_ready: true, derived_complete: true, failed_jobs: []}];
-  mock = installFetch([{method: 'POST', url: 'https://memory.test/v1/document/status', reply: () => ({ok: true, backend: 'memory', runtime: 'memory', statuses})}]);
-  assert.deepEqual(await documentStatus(cfg, 'oauth-token', VU, ['doc_1']), statuses);
-  assertMemoryHeaders(mock.calls[0], true);
-  assert.deepEqual(JSON.parse(mock.calls[0].body), {document_ids: ['doc_1']});
-  assert.deepEqual(await documentStatus(cfg, 'oauth-token', VU, []), []);
+  mock = installFetch(uploadRoutes('https://memory.test', () => Response.json({ok: false, error: {code: 'DOCUMENT_UPLOAD_REJECTED',
+    message: 'Every file of the upload is rejected', details: {rejected: [{position: 0, file_id: 'file_1', source_status: 'rejected',
+      error: {code: 'UPLOAD_TOO_LARGE', message: 'The file exceeds the document size limit', retryable: false}}]}}}, {status: 422})));
+  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), err => serviceError('memory', 422, 'UPLOAD_TOO_LARGE')(err)
+    && /The file exceeds the document size limit/.test(err.message));
+  mock.restore();
+  mock = installFetch([{method: 'POST', url: 'https://account.test/v1/files', reply: () => Response.json({error: {code: 'FILE_TOO_LARGE', message: 'too large'}}, {status: 413})}]);
+  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), serviceError('memory', 413, 'FILE_TOO_LARGE'));
   assert.equal(mock.calls.length, 1);
+});
+
+test('documentStatus reads the upload batch and returns the entry of the file', async () => {
+  const cfg = testConfig();
+  const done = {...BATCH_FILE, status: 'completed', stage: 'completed', recall_ready: true, source_status: 'available'};
+  mock = installFetch([{method: 'GET', url: 'https://memory.test/memory/document/batches/batch_1',
+    reply: () => ({ok: true, batch_id: 'batch_1', status: 'completed', files_total: 1, files: [done]})}]);
+  assert.deepEqual(await documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_1'), done);
+  assertSdkHeaders(mock.calls[0], false);
+  assert.equal(await documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_other'), null);
+});
+
+test('documentStatus maps a missing batch to 404 and refuses a batch without files', async () => {
+  const cfg = testConfig();
+  let reply = Response.json({ok: false, error: {code: 'DOCUMENT_UPLOAD_BATCH_NOT_FOUND', message: 'Upload batch not found'}}, {status: 404});
+  mock = installFetch([{method: 'GET', url: /\/memory\/document\/batches\//, reply: () => reply}]);
+  await assert.rejects(documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_1'), serviceError('memory', 404, 'DOCUMENT_UPLOAD_BATCH_NOT_FOUND'));
+  reply = {ok: true, batch_id: 'batch_1', status: 'running'};
+  await assert.rejects(documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_1'), serviceError('memory', 502, 'invalid_response'));
 });
 
 test('plain-text 5xx from Memory maps to a memory ServiceError', async () => {
@@ -173,10 +204,19 @@ test('plain-text 5xx from Memory maps to a memory ServiceError', async () => {
   await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 502, 'http_502'));
 });
 
-test('a network failure is a memory transport error', async () => {
+test('a network failure is a memory transport error and a timeout a memory timeout', async () => {
   const cfg = testConfig();
   mock = installFetch([]);
   await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 0, 'upstream_unavailable'));
+  mock.restore();
+  mock = installFetch([{method: 'POST', url: 'https://memory.test/memory/recall', reply: () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }}]);
+  await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 0, 'upstream_timeout'));
+});
+
+test('a 2xx reply that is not JSON is a memory invalid_response', async () => {
+  const cfg = testConfig();
+  mock = installFetch([{method: 'POST', url: 'https://memory.test/memory/recall', reply: () => new Response('<html>', {status: 200})}]);
+  await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 502, 'invalid_response'));
 });
 
 test('through the gateway, the four forwarded Memory routes use the gateway base and X-Auth-Type: mcp_access_token', async () => {
@@ -199,11 +239,15 @@ test('through the gateway, the four forwarded Memory routes use the gateway base
   }
 });
 
-test('through the gateway, graph stats and document upload/status are refused without a call', async () => {
+test('through the gateway, documents go to the file service and the gateway; graph stats are refused without a call', async () => {
   const cfg = testConfig({memoryBase: 'https://rsi.test/api', memoryViaGateway: true, oauthResource: 'https://rsi.test/mcp'});
-  mock = installFetch([]);
+  mock = installFetch([...uploadRoutes('https://rsi.test/api'),
+    {method: 'GET', url: 'https://rsi.test/api/memory/document/batches/batch_1', reply: () => ({batch_id: 'batch_1', status: 'running', files_total: 1, files: [BATCH_FILE]})}]);
   await assert.rejects(graphStats(cfg, 'oauth-token', VU), serviceError('memory', 501, 'not_available'));
-  await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, {name: 'a.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf'}), serviceError('memory', 415, 'unsupported_file'));
-  await assert.rejects(documentStatus(cfg, 'oauth-token', VU, ['doc_1']), serviceError('memory', 501, 'not_available'));
   assert.equal(mock.calls.length, 0);
+  assert.equal((await uploadDocument(cfg, 'oauth-token', VU, PDF)).batchId, 'batch_1');
+  assert.deepEqual(await documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_1'), BATCH_FILE);
+  assert.deepEqual(mock.calls.map(call => call.url), ['https://account.test/v1/files', 'https://rsi.test/api/memory/document/upload',
+    'https://rsi.test/api/memory/document/batches/batch_1']);
+  for (const call of mock.calls) assertSdkHeaders(call, false);
 });
