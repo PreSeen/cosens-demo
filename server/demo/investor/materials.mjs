@@ -89,15 +89,11 @@ function emptyFile(name) {
   return demoError(400, 'empty_file', 'err.empty_file', {name});
 }
 
-/**
- * Step 1 files: text goes to Memory ingest, PDF and Word to Memory's document upload. documents = false (Memory
- * through the gateway, which does not forward the document upload) refuses PDF and Word.
- */
-export function checkMemoryFile(name, bytes, {documents = true, locale = DEFAULT_LOCALE} = {}) {
+/** Step 1 files: text goes to Memory ingest, PDF and Word to Memory's document upload. */
+export function checkMemoryFile(name, bytes, {locale = DEFAULT_LOCALE} = {}) {
   const fileName = checkFileName(name);
   const kind = fileKind(fileName);
-  if (!kind) throw demoError(415, 'unsupported_file', documents ? 'err.memory_types_all' : 'err.memory_types_text');
-  if (kind === 'document' && !documents) throw demoError(415, 'unsupported_file', 'err.text_only');
+  if (!kind) throw demoError(415, 'unsupported_file', 'err.memory_types_all');
   if (!bytes || bytes.byteLength === 0) throw emptyFile(fileName);
   if (kind === 'document') {
     if (bytes.byteLength > LIMITS.documentBytes) throw demoError(413, 'file_too_large', 'err.doc_too_large');

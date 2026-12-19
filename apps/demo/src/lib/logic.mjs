@@ -1,6 +1,6 @@
 // Pure helpers for the demo pages. No DOM access, so node --test imports this file directly.
 // Every text comes from shared/i18n.mjs in the current locale (setLocale); English is the default.
-import {LOCALES, getLocale, hasMessage, t} from '../../../../shared/i18n.mjs';
+import {getLocale, hasMessage, t} from '../../../../shared/i18n.mjs';
 
 const ENTITIES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 
@@ -530,21 +530,12 @@ export function validateAssignments(rows) {
 const TEXT_FILE = /\.(?:md|markdown|txt)$/i, DOCUMENT_FILE = /\.(?:pdf|docx?)$/i;
 const tooLarge = (name, limit) => ({ok: false, kind: null, code: 'file_too_large', message: t('file.too_large', {name, limit})});
 
-/** A document the gateway refused as not text: retrying gives the same answer, so step 1 shows no 重试 for it. */
-export const isTextOnlyRefusal = error => typeof error === 'string' && LOCALES.some(locale => error.startsWith(t('err.text_only', undefined, locale).split(/[,，.]/)[0]));
-
-const TEXT_ONLY = name => ({ok: false, kind: null, code: 'unsupported_file', message: t('file.text_only', {name})});
-
-/**
- * Client-side pre-check; the server repeats every check and stays authoritative. documents = false (from
- * /api/demo/me memory.documents) refuses PDF and Word in step 1: Memory there takes only Markdown and text.
- */
-export function classifyFile(file, group, {documents = true} = {}) {
+/** Client-side pre-check; the server repeats every check and stays authoritative. */
+export function classifyFile(file, group) {
   const name = String(file?.name ?? ''), size = Number(file?.size ?? 0);
   if (size <= 0) return {ok: false, kind: null, code: 'empty_file', message: t('file.empty', {name})};
   if (group === 'memory') {
     if (TEXT_FILE.test(name)) return size > LIMITS.memoryText ? tooLarge(name, t('limit.text_chars')) : {ok: true, kind: 'text', code: null, message: ''};
-    if (!documents) return TEXT_ONLY(name);
     if (DOCUMENT_FILE.test(name)) return size > LIMITS.memoryDocument ? tooLarge(name, `${LIMITS.memoryDocument / MiB} MB`) : {ok: true, kind: 'document', code: null, message: ''};
     return {ok: false, kind: null, code: 'unsupported_file', message: t('file.memory_types', {name})};
   }

@@ -2,7 +2,7 @@
 // each write until Memory has committed it. Long work runs in Memory; requests only submit and poll.
 import {ServiceError, scrubMessage} from '../http.mjs';
 import {DEFAULT_LOCALE, t} from '../../../shared/i18n.mjs';
-import {documentStatus, textOnlyMessage, getJob, graphStats, ingest, uploadDocument} from '../services/memory.mjs';
+import {documentStatus, getJob, graphStats, ingest, uploadDocument} from '../services/memory.mjs';
 import {saveRun, withRefreshError} from '../runs.mjs';
 import {baseName, checkMemoryFile, ingestContent, ingestKey, mimeFor} from './materials.mjs';
 
@@ -15,7 +15,11 @@ const failedText = locale => t('memory.failed', undefined, locale);
 const isAuthError = err => err?.status === 401;
 const isTransient = err => err instanceof ServiceError && Boolean(err.service) && !isAuthError(err);
 const clip = text => String(text).slice(0, 300);
-/** Maps a Memory document status to a MemoryFile state. */
+/**
+ * Maps a document's entry in its upload batch to a MemoryFile state: status missing -> pending for MISSING_GRACE_MS, then
+ * failed; status or stage failed -> failed with Memory's reason; recall_ready true or status completed -> committed; any
+ * other status (uploaded, queued, parsing, ... community) -> pending.
+ */
 export function documentOutcome(status, addedAt, at, locale = DEFAULT_LOCALE) {
   const s = status || {};
   if (s.status === 'missing') {
@@ -48,13 +52,13 @@ async function eachLimit(items, limit, fn) {
  */
 export async function addMemoryFile(cfg, session, run, {name, bytes, source, now = Date.now, locale = DEFAULT_LOCALE}) {
   const fileName = baseName(name);
-  const checked = checkMemoryFile(fileName, bytes, {documents: !cfg.memoryViaGateway, locale});
+  const checked = checkMemoryFile(fileName, bytes, {locale});
   const key = await ingestKey(fileName, checked.kind === 'text' ? checked.text : bytes);
   const existing = run.memory.files.find(file => file.key === key);
   if (existing && existing.state !== 'failed') return run;
   const at = now();
   const entry = {key, name: fileName, source: source === 'demo' ? 'demo' : 'upload', kind: checked.kind,
-    state: 'pending', jobId: null, documentId: null, error: null, addedAt: at};
+    state: 'pending', jobId: null, batchId: null, fileId: null, error: null, addedAt: at};
   try {
     if (checked.kind === 'text') {
       // Memory replays a request key's first receipt, so a failed job needs a fresh key and source.
@@ -66,8 +70,7 @@ export async function addMemoryFile(cfg, session, run, {name, bytes, source, now
       else if (receipt?.state === 'failed' || !entry.jobId) Object.assign(entry, {state: 'failed', error: entry.jobId ? `Memory job ${entry.jobId} failed` : 'Memory ingest returned no job_id'});
     } else {
       const upload = await uploadDocument(cfg, session.accessToken, run.vuId, {name: fileName, bytes, mime: mimeFor(fileName)});
-      entry.documentId = typeof upload?.document_id === 'string' && upload.document_id ? upload.document_id : null;
-      Object.assign(entry, entry.documentId ? documentOutcome(upload, at, at, locale) : {state: 'failed', error: t('memory.upload_no_id', undefined, locale)});
+      Object.assign(entry, {batchId: upload.batchId, fileId: upload.fileId}, documentOutcome(upload.file, at, at, locale));
     }
   } catch (err) {
     if (isAuthError(err)) throw err;
@@ -87,9 +90,8 @@ export async function addMemoryFile(cfg, session, run, {name, bytes, source, now
 }
 
 /**
- * Polls pending jobs and documents; completes step 1 and records graph stats when all are committed.
- * Through the gateway there are no graph stats (step 1 completes with stats null) and no document status, so a
- * document still pending from before fails with the text-only message.
+ * Polls pending jobs and document batches; completes step 1 and records graph stats when all are committed.
+ * Through the gateway there are no graph stats (step 1 completes with stats null).
  * A transient Memory failure keeps the files as they are and is reported as run.refreshError.
  */
 export async function refreshMemory(cfg, session, run, {now = Date.now, locale = DEFAULT_LOCALE} = {}) {
@@ -110,7 +112,7 @@ async function pollMemory(cfg, session, run, now, note, locale) {
   const pending = files.filter(file => file.state === 'pending');
   const timedOut = file => at - file.addedAt > JOB_TIMEOUT_MS;
   const set = (file, state, error) => patches.set(file.key,
-    {jobId: file.jobId, documentId: file.documentId, addedAt: file.addedAt, state, error});
+    {jobId: file.jobId, batchId: file.batchId, addedAt: file.addedAt, state, error});
 
   await eachLimit(pending.filter(file => file.kind === 'text' && file.jobId), POLL_CONCURRENCY, async file => {
     let job;
@@ -131,26 +133,25 @@ async function pollMemory(cfg, session, run, now, note, locale) {
     else if (timedOut(file)) set(file, 'failed', timeoutText(locale));
   });
 
-  const documents = pending.filter(file => file.kind === 'document' && file.documentId);
-  if (documents.length && cfg.memoryViaGateway) {
-    for (const file of documents) set(file, 'failed', textOnlyMessage(locale));
-  } else if (documents.length) {
-    let statuses = null;
+  // One batch per document; a batch Memory does not know (404) counts as a missing document.
+  await eachLimit(pending.filter(file => file.kind === 'document' && file.batchId), POLL_CONCURRENCY, async file => {
+    let status;
     try {
-      statuses = await documentStatus(cfg, token, run.vuId, documents.map(file => file.documentId));
+      status = await documentStatus(cfg, token, run.vuId, file.batchId, file.fileId);
     } catch (err) {
       if (isAuthError(err)) throw err;
-      note(err);
+      if (err?.status !== 404) {
+        note(err);
+        if (timedOut(file)) set(file, 'failed', timeoutText(locale));
+        return;
+      }
+      status = {status: 'missing'};
     }
-    const byId = new Map((Array.isArray(statuses) ? statuses : []).map(status => [status.document_id, status]));
-    for (const file of documents) {
-      const status = byId.get(file.documentId);
-      const outcome = status ? documentOutcome(status, file.addedAt, at, locale) : {state: 'pending', error: null};
-      if (outcome.state !== 'pending') set(file, outcome.state, outcome.error);
-      else if (timedOut(file)) set(file, 'failed', timeoutText(locale));
-    }
-  }
-  for (const file of pending) if (!file.jobId && !file.documentId) set(file, 'failed', failedText(locale));
+    const outcome = status ? documentOutcome(status, file.addedAt, at, locale) : {state: 'pending', error: null};
+    if (outcome.state !== 'pending') set(file, outcome.state, outcome.error);
+    else if (timedOut(file)) set(file, 'failed', timeoutText(locale));
+  });
+  for (const file of pending) if (!file.jobId && !file.batchId) set(file, 'failed', failedText(locale));
 
   const merged = files.map(file => (patches.has(file.key) ? {...file, ...patches.get(file.key)} : file));
   const allCommitted = merged.every(file => file.state === 'committed');
@@ -170,7 +171,7 @@ async function pollMemory(cfg, session, run, now, note, locale) {
     for (const file of draft.memory.files) {
       const patch = patches.get(file.key);
       if (!patch || file.state !== 'pending' || file.jobId !== patch.jobId
-        || file.documentId !== patch.documentId || file.addedAt !== patch.addedAt) continue;
+        || file.batchId !== patch.batchId || file.addedAt !== patch.addedAt) continue;
       file.state = patch.state;
       file.error = patch.error;
       changed = true;

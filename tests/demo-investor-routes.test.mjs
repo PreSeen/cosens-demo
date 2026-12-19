@@ -23,7 +23,7 @@ const MiB = 1024 * 1024;
 /** Run ids must match runs.mjs /^run_[A-Za-z0-9_-]{16}$/, or getRun treats them as unknown. */
 const rid = tag => `run_${tag.padEnd(16, '0')}`;
 const LLM_URL = 'https://llm.test/v1/chat/completions';
-const RSI_EXECUTIONS = 'https://rsi.test/api/executions';
+const RSI_EXECUTIONS = 'https://rsi.cosens.ai/api/rsi/executions';
 const encoder = new TextEncoder();
 const BP_TEXT = '# 锂境科技\n\n创始人陈立，曾任蓝岸新能源研发经理。中试良率 90%。';
 const DEMO_FILES = {

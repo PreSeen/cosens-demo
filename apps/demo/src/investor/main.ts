@@ -16,7 +16,7 @@ import {
 } from '../lib/logic.mjs';
 import { startCard } from './spaces';
 import {
-  acceptFor, alertCard, assignCard, bpCard, bpStartCard, groupOf, liveCard, liveRows, loadingCard, memoryCaps, memoryCard,
+  acceptFor, alertCard, assignCard, bpCard, bpStartCard, groupOf, liveCard, liveRows, loadingCard, memoryCard,
   memoryStartCard, methodCard, methodStartCard, setHero, setMemoryCaps, setPrivacy, setStepButtons, type AlertView,
 } from './steps';
 import { reportHtml } from './report';
@@ -522,7 +522,7 @@ function handleOwnFiles(gid: GroupId, list: File[], ordered = true): void {
     const check = ownFileCheck(stageOf(state.run), gid);
     if (!check.ok) { hint(check.hint); return; }
   }
-  const verdicts = list.map(file => ({ file, verdict: classifyFile(file, gid, { documents: memoryCaps.documents }) }));
+  const verdicts = list.map(file => ({ file, verdict: classifyFile(file, gid) }));
   const bad = verdicts.filter(v => !v.verdict.ok);
   if (bad.length) pushAlert('alert.file_unusable', bad.map(v => v.verdict.message).join(t('list.sep_long')), { tag: 'file', params: { n: bad.length } });
   let files = verdicts.filter(v => v.verdict.ok).map(v => v.file);
@@ -952,11 +952,9 @@ function openLinkedRun(id: string): void {
   });
 }
 
-/** Applies what step 1 can take here (GET /api/demo/me memory) to the pickers, the hints and the step 1 card. */
-function applyMemoryCaps(caps: { documents?: boolean; stats?: boolean } | null | undefined): void {
+/** Applies what step 1 shows here (GET /api/demo/me memory) to the step 1 card. */
+function applyMemoryCaps(caps: { stats?: boolean } | null | undefined): void {
   setMemoryCaps(caps);
-  pickInputs.memory.accept = acceptFor('memory');
-  document.querySelectorAll<HTMLInputElement>('#ownInputs input[data-group="memory"]').forEach(input => { input.accept = acceptFor('memory'); });
   render();
 }
 

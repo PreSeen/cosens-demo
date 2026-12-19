@@ -6,7 +6,7 @@ export type GroupId = 'memory' | 'method' | 'bp';
 export type Slot = 'A' | 'B';
 export type Role = 'bp' | 'proposal';
 export type FileRef = { fileKey: string; name: string };
-export type MemoryFile = { key: string; name: string; source: 'demo' | 'upload'; kind: 'text' | 'document'; state: 'pending' | 'committed' | 'failed'; jobId: string | null; documentId: string | null; error: string | null; addedAt: number };
+export type MemoryFile = { key: string; name: string; source: 'demo' | 'upload'; kind: 'text' | 'document'; state: 'pending' | 'committed' | 'failed'; jobId: string | null; batchId: string | null; fileId: string | null; error: string | null; addedAt: number };
 export type Project = { slot: Slot; title: string; bp: FileRef | null; proposal: FileRef | null; executionId: string | null; attempt: number; status: 'idle' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'; stage: string | null; progress: number; error: string | null };
 export type RecipeView = { recipeId: string; versionId: string; number: number; name: string; description: string; instructions: string; selfTest: number | null; rules: string[] };
 /** Where a run writes: a VU created for it ('new'), or one the visitor picked ('existing'). Runs stored before the choice have none. */
@@ -34,8 +34,8 @@ export type Analysis = { at: number; seconds: number; vuId: string; bpName?: str
 export type ManifestFile = { name: string; path: string; size: number; slot?: Slot; role?: Role };
 export type ManifestGroup = { id: GroupId; files: ManifestFile[] };
 export type Manifest = { groups: ManifestGroup[] };
-/** memory: what step 1 can take here; documents (PDF and Word) and stats are false when Memory runs through the gateway. */
-export type Me = { email: string | null; accountId: string; memory?: { documents: boolean; stats: boolean } };
+/** memory: what step 1 shows here; stats is false when Memory runs through the gateway. */
+export type Me = { email: string | null; accountId: string; memory?: { stats: boolean } };
 export type AnalyzeEvent =
   | { type: 'phase'; text: string }
   | { type: 'recall'; query: string }

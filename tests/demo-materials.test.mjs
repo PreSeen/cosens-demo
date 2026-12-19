@@ -169,16 +169,11 @@ test('validateMethodTarget and projectTitle', () => {
   assert.equal(projectTitle('A', 'Project A Orbit Business Plan.md'), 'Project A Orbit');
 });
 
-test('checkMemoryFile refuses PDF and Word when documents are off, and keeps Markdown and text', () => {
-  const off = {documents: false};
-  assert.deepEqual(checkMemoryFile('a.md', enc('# 你好'), off), {kind: 'text', text: '# 你好'});
-  assert.deepEqual(checkMemoryFile('a.txt', enc('你好'), off), {kind: 'text', text: '你好'});
-  for (const name of ['a.pdf', 'a.doc', 'a.DOCX']) {
-    assert.throws(() => checkMemoryFile(name, new Uint8Array([0x25, 0x50]), off), failsWith(415, 'unsupported_file'));
-    assert.throws(() => checkMemoryFile(name, new Uint8Array([0x25, 0x50]), off), /^ServiceError: This environment accepts only Markdown and text\./);
-    assert.equal(failureText(() => checkMemoryFile(name, new Uint8Array([0x25, 0x50]), off), 'zh'), '这个环境只支持 Markdown 和文本，PDF 和 Word 请另存为 .md 或 .txt 再上传');
-  }
-  assert.throws(() => checkMemoryFile('a.pptx', enc('x'), off), /^ServiceError: Memory materials must be \.md, \.markdown or \.txt files\.$/);
-  assert.equal(failureText(() => checkMemoryFile('a.pptx', enc('x'), off), 'zh'), '记忆资料只支持 .md、.markdown、.txt');
-  assert.deepEqual(checkMemoryFile('a.pdf', new Uint8Array([0x25, 0x50]), {documents: true}), {kind: 'document'});
+test('checkMemoryFile takes Markdown and text as text and PDF and Word as documents, and names all six types otherwise', () => {
+  assert.deepEqual(checkMemoryFile('a.md', enc('# 你好')), {kind: 'text', text: '# 你好'});
+  assert.deepEqual(checkMemoryFile('a.txt', enc('你好')), {kind: 'text', text: '你好'});
+  for (const name of ['a.pdf', 'a.doc', 'a.DOCX']) assert.deepEqual(checkMemoryFile(name, new Uint8Array([0x25, 0x50])), {kind: 'document'});
+  assert.throws(() => checkMemoryFile('a.pptx', enc('x')), failsWith(415, 'unsupported_file'));
+  assert.throws(() => checkMemoryFile('a.pptx', enc('x')), /^ServiceError: Memory materials must be \.md, \.markdown, \.txt, \.pdf, \.doc or \.docx files\.$/);
+  assert.equal(failureText(() => checkMemoryFile('a.pptx', enc('x')), 'zh'), '记忆资料只支持 .md、.markdown、.txt、.pdf、.doc、.docx');
 });

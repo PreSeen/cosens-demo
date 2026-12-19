@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {esc, escDates, nobrDates, nobrUnits, chineseQuotes, sentence, analysisErrorMessage, fmtTime, stem, bpTitle, createSseParser, errorMessage, canRetry, isQuotaError, isTextOnlyRefusal} from '../apps/demo/src/lib/logic.mjs';
+import {esc, escDates, nobrDates, nobrUnits, chineseQuotes, sentence, analysisErrorMessage, fmtTime, stem, bpTitle, createSseParser, errorMessage, canRetry, isQuotaError} from '../apps/demo/src/lib/logic.mjs';
 import {renderMarkdown} from '../apps/demo/src/lib/markdown.ts';
 import {setLocale} from '../shared/i18n.mjs';
 
@@ -448,16 +448,14 @@ test('guessMethodSlot, assignMethodFiles and validateAssignments prepare the slo
  assert.equal(validateAssignments([{name: 'a.md', slot: 'A', role: 'bp'}, {name: 'b.md', slot: 'A', role: 'bp'}]), '「项目 A · BP」放了两份文件：a.md、b.md');
 });
 
-test('classifyFile refuses PDF and Word for step 1 when this environment takes only Markdown and text', () => {
- const off = {documents: false};
- assert.deepEqual(classifyFile({name: 'a.md', size: 10}, 'memory', off), {ok: true, kind: 'text', code: null, message: ''});
- assert.deepEqual(classifyFile({name: 'a.txt', size: 10}, 'memory', off).ok, true);
+test('classifyFile takes Markdown and text as text and PDF and Word as documents for step 1', () => {
+ assert.deepEqual(classifyFile({name: 'a.md', size: 10}, 'memory'), {ok: true, kind: 'text', code: null, message: ''});
+ assert.deepEqual(classifyFile({name: 'a.txt', size: 10}, 'memory').ok, true);
  for (const name of ['a.pdf', 'b.DOC', 'c.docx']) {
-  assert.deepEqual(classifyFile({name, size: 10}, 'memory', off), {ok: false, kind: null, code: 'unsupported_file', message: `「${name}」不能上传：这个环境只支持 Markdown 和文本。请另存为 .md 或 .txt 再拖进来`});
+  assert.deepEqual(classifyFile({name, size: 10}, 'memory'), {ok: true, kind: 'document', code: null, message: ''});
  }
- assert.equal(classifyFile({name: 'a.xlsx', size: 10}, 'memory', off).message, '「a.xlsx」不能上传：这个环境只支持 Markdown 和文本。请另存为 .md 或 .txt 再拖进来');
- assert.equal(classifyFile({name: 'a.pdf', size: 10}, 'memory', {documents: true}).kind, 'document');
- assert.equal(classifyFile({name: 'big.md', size: 8 * 1024 * 1024 + 1}, 'memory', off).code, 'file_too_large');
+ assert.equal(classifyFile({name: 'a.xlsx', size: 10}, 'memory').message, '「a.xlsx」不能上传：只支持 Markdown、文本、PDF 和 Word 文件。请换成这几种格式再拖进来');
+ assert.equal(classifyFile({name: 'big.md', size: 8 * 1024 * 1024 + 1}, 'memory').code, 'file_too_large');
 });
 
 test('classifyFile applies the per-step types and size limits before upload', () => {
@@ -592,8 +590,3 @@ test('sourcesHtml puts the 出处 label inside the first source so they wrap tog
  assert.equal(sourcesHtml([]), '');
 });
 
-test('a gateway text-only refusal is not offered a retry', () => {
-  assert.equal(isTextOnlyRefusal('这个环境只支持 Markdown 和文本，PDF 和 Word 请另存为 .md 或 .txt 再上传'), true);
-  assert.equal(isTextOnlyRefusal('没有写进记忆'), false);
-  assert.equal(isTextOnlyRefusal(undefined), false);
-});

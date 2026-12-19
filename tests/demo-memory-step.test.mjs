@@ -27,10 +27,31 @@ async function seedRun(cfg) {
   return run;
 }
 
-function memoryStack() {
-  const s = {ingested: [], ingestQueue: [], jobs: new Map(), jobError: null, uploads: [], docs: new Map(), statsCalls: 0, statsError: null};
+// Documents: the file service stores file_<n>; Memory answers batch_<n> with doc_<n>. s.docs maps a batch id to its
+// file entry ({file_id, document_id, status, stage, recall_ready, ...}); a batch not in s.docs is a 404.
+function memoryStack(base = 'https://memory.test') {
+  const s = {ingested: [], ingestQueue: [], jobs: new Map(), jobError: null, uploads: [], submitted: [], docs: new Map(), statsCalls: 0, statsError: null};
+  const escaped = base.replace(/[./]/g, '\\$&');
   s.fetch = installFetch([
-    {method: 'POST', url: 'https://memory.test/memory/ingest', reply: async req => {
+    {method: 'POST', url: 'https://account.test/v1/files', reply: req => {
+      s.uploads.push(req.headers.get('content-type'));
+      return Response.json({data: {file_id: `file_${s.uploads.length}`}}, {status: 201});
+    }},
+    {method: 'POST', url: `${base}/memory/document/upload`, reply: async req => {
+      const body = JSON.parse(await req.text());
+      s.submitted.push(body);
+      const n = body.file_ids[0].split('_')[1];
+      const entry = {position: 0, file_id: body.file_ids[0], document_id: `doc_${n}`, status: 'uploaded', stage: 'uploaded', recall_ready: false};
+      s.docs.set(`batch_${n}`, {...entry, status: 'parsing', stage: 'parsing'});
+      return {ok: true, batch_id: `batch_${n}`, files_total: 1, files: [entry], rejected: []};
+    }},
+    {method: 'GET', url: new RegExp(`^${escaped}\\/memory\\/document\\/batches\\/[^/?]+$`), reply: (req, url) => {
+      const batchId = decodeURIComponent(url.pathname.split('/').pop());
+      const entry = s.docs.get(batchId);
+      return entry ? {ok: true, batch_id: batchId, status: 'running', files_total: 1, files: [entry]}
+        : Response.json({ok: false, error: {code: 'DOCUMENT_UPLOAD_BATCH_NOT_FOUND', message: 'Upload batch not found'}}, {status: 404});
+    }},
+    {method: 'POST', url: `${base}/memory/ingest`, reply: async req => {
       const body = JSON.parse(await req.text());
       s.ingested.push(body);
       const queued = s.ingestQueue.shift();
@@ -39,21 +60,10 @@ function memoryStack() {
       s.jobs.set(jobId, 'pending');
       return {source_id: body.source_id, revision: 1, job_id: jobId, content_hash: 'hash', state: 'pending'};
     }},
-    {method: 'GET', url: /^https:\/\/memory\.test\/memory\/jobs\/[^/?]+$/, reply: (req, url) => {
+    {method: 'GET', url: new RegExp(`^${escaped}\\/memory\\/jobs\\/[^/?]+$`), reply: (req, url) => {
       if (s.jobError) return s.jobError();
       const jobId = decodeURIComponent(url.pathname.split('/').pop());
       return s.jobs.has(jobId) ? {job_id: jobId, state: s.jobs.get(jobId)} : Response.json({detail: 'resource unavailable'}, {status: 404});
-    }},
-    {method: 'POST', url: 'https://memory.test/v1/document/upload', reply: req => {
-      s.uploads.push(req.headers.get('content-type'));
-      const documentId = `doc_${s.uploads.length}`;
-      s.docs.set(documentId, {document_id: documentId, status: 'parsing', stage: 'parsing', recall_ready: false});
-      return {ok: true, document_id: documentId, filename: 'deck.pdf', status: 'uploaded', stage: 'uploaded'};
-    }},
-    {method: 'POST', url: 'https://memory.test/v1/document/status', reply: async req => {
-      const {document_ids: ids} = JSON.parse(await req.text());
-      return {ok: true, backend: 'memory', runtime: 'memory',
-        statuses: ids.map(id => s.docs.get(id) || {document_id: id, status: 'missing', stage: 'missing', recall_ready: false})};
     }},
     {method: 'POST', url: 'https://memory.test/v1/graph/types', reply: () => {
       s.statsCalls += 1;
@@ -80,7 +90,7 @@ test('addMemoryFile writes text with the Source prefix and a replay-safe key', a
     assert.equal(s.ingested[0].source_id, key);
     assert.equal(s.ingested[0].source_kind, 'document');
     assert.deepEqual(run.memory.files, [{key, name: '微信联系人.md', source: 'demo', kind: 'text', state: 'pending',
-      jobId: 'job-1', documentId: null, error: null, addedAt: 2000}]);
+      jobId: 'job-1', batchId: null, fileId: null, error: null, addedAt: 2000}]);
     assert.equal(run.memory.startedAt, 2000);
     assert.equal(run.memory.completedAt, null);
     assert.equal(run.version, 2);
@@ -107,7 +117,7 @@ test('adding the same file again does nothing, the same text under another name 
   }
 });
 
-test('PDF and Word files go to the document upload', async () => {
+test('PDF and Word files are stored in the file service and submitted as Memory documents', async () => {
   const cfg = testConfig();
   const s = memoryStack();
   try {
@@ -115,8 +125,9 @@ test('PDF and Word files go to the document upload', async () => {
     assert.equal(s.ingested.length, 0);
     assert.equal(s.uploads.length, 1);
     assert.match(s.uploads[0], /^multipart\/form-data/);
+    assert.deepEqual(s.submitted, [{file_ids: ['file_1'], wait_seconds: 0}]);
     const [file] = run.memory.files;
-    assert.deepEqual([file.kind, file.state, file.documentId, file.jobId], ['document', 'pending', 'doc_1', null]);
+    assert.deepEqual([file.kind, file.state, file.batchId, file.fileId, file.jobId], ['document', 'pending', 'batch_1', 'file_1', null]);
   } finally {
     s.fetch.restore();
   }
@@ -282,7 +293,7 @@ test('Memory down during a poll reports refreshError memory and leaves the store
   }
 });
 
-test('document status moves uploads to committed or failed', async () => {
+test('the batch status moves uploads to committed or failed', async () => {
   const cfg = testConfig();
   const s = memoryStack();
   try {
@@ -290,12 +301,28 @@ test('document status moves uploads to committed or failed', async () => {
     run = await addMemoryFile(cfg, session, run, {name: 'notes.docx', bytes: new Uint8Array([3, 4]), source: 'upload', now: () => 1000});
     const same = await refreshMemory(cfg, session, run, {now: () => 2000});
     assert.equal(same.version, run.version);
-    s.docs.set('doc_1', {document_id: 'doc_1', status: 'completed', stage: 'completed', recall_ready: true});
-    s.docs.set('doc_2', {document_id: 'doc_2', status: 'failed', stage: 'failed', failure: {message: 'parse error'}});
+    s.docs.set('batch_1', {file_id: 'file_1', document_id: 'doc_1', status: 'completed', stage: 'completed', recall_ready: true});
+    s.docs.set('batch_2', {file_id: 'file_2', document_id: 'doc_2', status: 'failed', stage: 'failed', failure: {message: 'parse error'}});
     run = await refreshMemory(cfg, session, run, {now: () => 3000});
     assert.deepEqual(run.memory.files.map(file => [file.state, file.error]), [['committed', null], ['failed', 'Memory document doc_2 failed: parse error']]);
     assert.equal(run.memory.completedAt, null);
     assert.equal(s.statsCalls, 0);
+  } finally {
+    s.fetch.restore();
+  }
+});
+
+test('an unknown batch counts as a missing document: pending for the grace period, then failed', async () => {
+  const cfg = testConfig();
+  const s = memoryStack();
+  try {
+    let run = await addMemoryFile(cfg, session, await seedRun(cfg), {name: 'deck.pdf', bytes: new Uint8Array([1, 2]), source: 'upload', now: () => 1000});
+    s.docs.delete('batch_1');
+    const same = await refreshMemory(cfg, session, run, {now: () => 1000 + MISSING_GRACE_MS - 1});
+    assert.equal(same.version, run.version);
+    assert.equal(same.refreshError, undefined);
+    run = await refreshMemory(cfg, session, run, {now: () => 1000 + MISSING_GRACE_MS + 1});
+    assert.deepEqual([run.memory.files[0].state, run.memory.files[0].error], ['failed', 'The uploaded document could not be found. You can add it again.']);
   } finally {
     s.fetch.restore();
   }
@@ -376,17 +403,23 @@ function gatewayStack() {
   return s;
 }
 
-test('through the gateway, own PDF and Word files are refused with the text-only message and nothing is stored', async () => {
+test('through the gateway, PDF and Word files go to the file service and the gateway, and their batch commits them', async () => {
   const cfg = GATEWAY_CFG();
-  const s = gatewayStack();
+  const s = memoryStack('https://rsi.test/api');
   try {
-    const run = await seedRun(cfg);
+    let run = await seedRun(cfg);
     for (const name of ['deck.pdf', 'memo.docx']) {
-      await assert.rejects(addMemoryFile(cfg, session, run, {name, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]), source: 'upload'}),
-        err => err instanceof ServiceError && err.status === 415 && err.code === 'unsupported_file' && /^This environment accepts only Markdown and text/.test(err.text('en')) && /^这个环境只支持 Markdown 和文本/.test(err.text('zh')));
+      run = await addMemoryFile(cfg, session, run, {name, bytes: enc(name), source: 'upload', now: () => 2000});
     }
-    assert.equal(s.fetch.calls.length, 0);
-    assert.deepEqual((await getRun(cfg, session.accountId, RUN_ID)).memory.files, []);
+    assert.deepEqual(run.memory.files.map(file => [file.state, file.batchId, file.fileId]), [['pending', 'batch_1', 'file_1'], ['pending', 'batch_2', 'file_2']]);
+    for (const batch of ['batch_1', 'batch_2']) s.docs.set(batch, {...s.docs.get(batch), status: 'completed', stage: 'completed', recall_ready: true});
+    run = await refreshMemory(cfg, session, run, {now: () => 3000});
+    assert.deepEqual(run.memory.files.map(file => file.state), ['committed', 'committed']);
+    assert.equal(run.memory.completedAt, 3000);
+    assert.equal(run.memory.stats, null);
+    assert.equal(s.statsCalls, 0);
+    assert.deepEqual(s.fetch.unmatched, []);
+    for (const call of s.fetch.calls) assert.equal(call.headers.get('x-auth-type'), 'mcp_access_token');
   } finally {
     s.fetch.restore();
   }
@@ -414,16 +447,15 @@ test('through the gateway, Markdown goes to /memory/ingest and step 1 completes 
   }
 });
 
-test('through the gateway, a document already pending from before fails with the text-only message without a call', async () => {
+test('a document entry without a batch fails without a call', async () => {
   const cfg = GATEWAY_CFG();
   const s = gatewayStack();
   try {
     const run = await seedRun(cfg);
-    run.memory.files.push({key: 'demo-doc', name: 'deck.pdf', source: 'upload', kind: 'document', state: 'pending', jobId: null, documentId: 'doc_1', error: null, addedAt: 2000});
+    run.memory.files.push({key: 'demo-doc', name: 'deck.pdf', source: 'upload', kind: 'document', state: 'pending', jobId: null, batchId: null, fileId: null, error: null, addedAt: 2000});
     await kvPutJson(cfg.kv, runKey(session.accountId, RUN_ID), run);
     const out = await refreshMemory(cfg, session, run, {now: () => 3000});
     assert.equal(out.memory.files[0].state, 'failed');
-    assert.match(out.memory.files[0].error, /^This environment accepts only Markdown and text/);
     assert.equal(s.fetch.calls.length, 0);
   } finally {
     s.fetch.restore();
@@ -432,14 +464,14 @@ test('through the gateway, a document already pending from before fails with the
 
 test('the Chinese locale writes the 资料 prefix and Chinese file errors', async () => {
   const cfg = GATEWAY_CFG();
-  const s = gatewayStack();
+  const s = memoryStack('https://rsi.test/api');
   try {
     let run = await addMemoryFile(cfg, session, await seedRun(cfg), {name: '微信联系人.md', bytes: enc(CONTACTS), source: 'demo', now: () => 2000, locale: 'zh'});
     assert.equal(s.ingested[0].content, `资料：微信联系人\n\n${CONTACTS}`);
-    run.memory.files.push({key: 'demo-doc', name: 'deck.pdf', source: 'upload', kind: 'document', state: 'pending', jobId: null, documentId: 'doc_1', error: null, addedAt: 2000});
+    run.memory.files.push({key: 'demo-doc', name: 'deck.pdf', source: 'upload', kind: 'document', state: 'pending', jobId: null, batchId: 'batch_9', fileId: 'file_9', error: null, addedAt: 2000});
     await kvPutJson(cfg.kv, runKey(session.accountId, RUN_ID), run);
-    const out = await refreshMemory(cfg, session, run, {now: () => 3000, locale: 'zh'});
-    assert.match(out.memory.files.at(-1).error, /^这个环境只支持 Markdown 和文本，PDF 和 Word 请另存为 \.md 或 \.txt 再上传$/);
+    const out = await refreshMemory(cfg, session, run, {now: () => 2000 + MISSING_GRACE_MS + 1, locale: 'zh'});
+    assert.equal(out.memory.files.at(-1).error, '找不到上传的文档，可以重新添加');
   } finally {
     s.fetch.restore();
   }
