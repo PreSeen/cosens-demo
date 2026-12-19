@@ -12,11 +12,20 @@ const serviceError = (service, status, code) => (err) => {
   if (code) assert.equal(err.code, code);
   return true;
 };
+// The direct-Memory /v1 routes send no auth-type header; the SDK routes name the OAuth access token.
 const assertMemoryHeaders = (call, json) => {
   assert.equal(call.headers.get('authorization'), 'Bearer oauth-token');
   assert.equal(call.headers.get('x-virtual-user-id'), VU);
   assert.equal(call.headers.get('x-auth-type'), null);
   assert.equal(call.headers.get('x-cosens-auth-type'), null);
+  if (json) assert.equal(call.headers.get('content-type'), 'application/json');
+};
+const assertSdkHeaders = (call, json) => {
+  assert.equal(call.headers.get('authorization'), 'Bearer oauth-token');
+  assert.equal(call.headers.get('x-virtual-user-id'), VU);
+  assert.equal(call.headers.get('x-auth-type'), 'mcp_access_token');
+  assert.equal(call.headers.get('x-cosens-auth-type'), 'mcp_access_token');
+  assert.equal(call.headers.get('user-agent'), 'cosens-typescript/web');
   if (json) assert.equal(call.headers.get('content-type'), 'application/json');
 };
 
@@ -32,7 +41,7 @@ test('ingest posts the SDK body with durable document source and returns the rec
   const call = mock.calls[0];
   assert.equal(call.method, 'POST');
   assert.equal(call.url, 'https://memory.test/memory/ingest');
-  assertMemoryHeaders(call, true);
+  assertSdkHeaders(call, true);
   assert.deepEqual(JSON.parse(call.body), {content: '资料：微信联系人\n\n# 联系人', request_key: 'demo-abc', source_id: 'demo-abc', source_kind: 'document', durable: true});
 });
 
@@ -60,7 +69,7 @@ test('getJob reads state (not status) from the job route', async () => {
   mock = installFetch([{method: 'GET', url: 'https://memory.test/memory/jobs/d5e793b7-dbe0', reply: () => ({job_id: 'd5e793b7-dbe0', state: 'committed'})}]);
   assert.deepEqual(await getJob(cfg, 'oauth-token', VU, 'd5e793b7-dbe0'), {job_id: 'd5e793b7-dbe0', state: 'committed'});
   assert.equal(mock.calls[0].url, 'https://memory.test/memory/jobs/d5e793b7-dbe0');
-  assertMemoryHeaders(mock.calls[0], false);
+  assertSdkHeaders(mock.calls[0], false);
   assert.equal(mock.calls[0].body, null);
 });
 
@@ -79,7 +88,7 @@ test('recall posts query and token_budget (default 2000) and returns items', asy
   mock = installFetch([{method: 'POST', url: 'https://memory.test/memory/recall', reply: () => ({query: '谁是专家？', items, estimated_tokens: 1123})}]);
   const out = await recall(cfg, 'oauth-token', VU, '谁是专家？');
   assert.deepEqual(out, {query: '谁是专家？', items, estimated_tokens: 1123});
-  assertMemoryHeaders(mock.calls[0], true);
+  assertSdkHeaders(mock.calls[0], true);
   assert.deepEqual(JSON.parse(mock.calls[0].body), {query: '谁是专家？', token_budget: 2000});
   await recall(cfg, 'oauth-token', VU, 'q', 800);
   assert.deepEqual(JSON.parse(mock.calls[1].body), {query: 'q', token_budget: 800});
@@ -161,7 +170,13 @@ test('documentStatus posts document_ids and returns statuses; empty list makes n
 test('plain-text 5xx from Memory maps to a memory ServiceError', async () => {
   const cfg = testConfig();
   mock = installFetch([{method: 'POST', url: 'https://memory.test/memory/recall', reply: () => new Response('Bad Gateway', {status: 502})}]);
-  await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 502));
+  await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 502, 'http_502'));
+});
+
+test('a network failure is a memory transport error', async () => {
+  const cfg = testConfig();
+  mock = installFetch([]);
+  await assert.rejects(recall(cfg, 'oauth-token', VU, 'q'), serviceError('memory', 0, 'upstream_unavailable'));
 });
 
 test('through the gateway, the four forwarded Memory routes use the gateway base and X-Auth-Type: mcp_access_token', async () => {

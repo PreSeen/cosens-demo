@@ -56,7 +56,7 @@ function rsiStack({llm = [chatReply(RULES_REPLY)], createErrors = {}, activeVers
   const s = {created: [], execs: new Map(), llmBodies: [], getError: null, recipeError: null};
   let llmCalls = 0;
   s.fetch = installFetch([
-    {method: 'POST', url: 'https://rsi.test/api/executions', reply: async req => {
+    {method: 'POST', url: 'https://rsi.cosens.ai/api/rsi/executions', reply: async req => {
       const body = JSON.parse(await req.text());
       s.created.push({body, key: body.idempotency_key ?? req.headers.get('idempotency-key')});
       const n = s.created.length;
@@ -70,16 +70,16 @@ function rsiStack({llm = [chatReply(RULES_REPLY)], createErrors = {}, activeVers
       s.execs.set(exec.id, exec);
       return exec;
     }},
-    {method: 'GET', url: /^https:\/\/rsi\.test\/api\/executions\/execution_\d+$/, reply: (req, url) => {
+    {method: 'GET', url: /^https:\/\/rsi\.cosens\.ai\/api\/rsi\/executions\/execution_\d+$/, reply: (req, url) => {
       if (s.getError) return s.getError();
       const exec = s.execs.get(url.pathname.split('/').pop());
       return exec || Response.json({error: {code: 'not_found', message: 'execution not found'}}, {status: 404});
     }},
     // Shapes as RSI returns them: list rows carry the Recipe's own `id`; an unqualified Recipe has no
     // active version, so ?version=active selects nothing while the produced version is still readable.
-    {method: 'GET', url: /^https:\/\/rsi\.test\/api\/recipes\?/, reply: () => s.recipeError?.() || [{id: 'recipe_1', execution_ids: ['execution_1'],
+    {method: 'GET', url: /^https:\/\/rsi\.cosens\.ai\/api\/rsi\/recipes\?/, reply: () => s.recipeError?.() || [{id: 'recipe_1', execution_ids: ['execution_1'],
       name: RECIPE_CONTENT.name, latest_version_id: 'version_2', active_version_id: activeVersion}]},
-    {method: 'GET', url: /^https:\/\/rsi\.test\/api\/recipes\/recipe_1(\?|$)/, reply: (req, url) => {
+    {method: 'GET', url: /^https:\/\/rsi\.cosens\.ai\/api\/rsi\/recipes\/recipe_1(\?|$)/, reply: (req, url) => {
       if (s.recipeError) return s.recipeError();
       const wanted = url.searchParams.get('version') || 'active';
       const id = wanted === 'active' ? activeVersion : wanted === 'latest' ? 'version_2' : wanted;

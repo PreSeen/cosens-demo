@@ -1,4 +1,5 @@
 // Response helpers and the one place that calls upstream services and maps their errors for the browser.
+import {MemoryError, RSIError, VirtualUserError} from 'cosens/web';
 import {ConfigError} from './config.mjs';
 import {DEFAULT_LOCALE, hasMessage, t} from '../../shared/i18n.mjs';
 import {scrubMessage} from './scrub.mjs';
@@ -87,6 +88,34 @@ export function transportError(service, err, what = '') {
   if (name === 'TimeoutError') return new ServiceError(service, 0, 'upstream_timeout', scrubMessage(`${serviceName(service)} timeout${what}: ${detail}`));
   if (name === 'AbortError') return new ServiceError(service, 0, 'upstream_aborted', scrubMessage(`${serviceName(service)} request aborted${what}: ${detail}`));
   return new ServiceError(service, 0, 'upstream_unavailable', scrubMessage(`${serviceName(service)} unreachable${what}: ${detail}`));
+}
+
+/**
+ * A ServiceError for an error thrown by the CoSens SDK (cosens/web): an SDK error with an HTTP status keeps that status
+ * (502 when the service answered 2xx/3xx), its code (http_<status> when the answer had none) and its message; an SDK
+ * error without a status, or an abort or timeout, is a transport error (status 0). RSI's 422 invalid_request arrives as
+ * a TypeError with a status. Any other error (bad input caught by the SDK) is returned unchanged.
+ * @param {'memory'|'rsi'|'account'} service @param {unknown} err
+ */
+export function sdkServiceError(service, err) {
+  if (err instanceof ServiceError) return err;
+  const sdk = err instanceof MemoryError || err instanceof RSIError || err instanceof VirtualUserError;
+  const status = err?.status;
+  if ((sdk && !Number.isInteger(status)) || err?.name === 'AbortError' || err?.name === 'TimeoutError') return transportError(service, err);
+  if (sdk || (err instanceof TypeError && Number.isInteger(status))) {
+    const code = err.code || (sdk ? `http_${status}` : 'invalid_request');
+    return upstreamServiceError(service, status >= 400 ? status : 502, code, err.message);
+  }
+  return err;
+}
+
+/** Runs one SDK call; its errors become ServiceErrors of service (see sdkServiceError). */
+export async function callSdk(service, call) {
+  try {
+    return await call();
+  } catch (err) {
+    throw sdkServiceError(service, err);
+  }
 }
 
 /** @param {unknown} err @param {string} [locale] @returns {{status:number, body:{error:{code:string, message:string, service?:string}}}} */

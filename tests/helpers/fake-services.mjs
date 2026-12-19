@@ -30,7 +30,7 @@ export function testConfig(overrides = {}) {
     oauthBase: accountBase,
     oauthResource: `${memoryBase}/mcp/`,
     memoryViaGateway: false,
-    rsiBase: 'https://rsi.test/api',
+    rsiBase: 'https://rsi.cosens.ai/api/rsi',
     llmBase: 'https://llm.test/v1',
     llmModel: 'test-model',
     scopes: TEST_SCOPES,

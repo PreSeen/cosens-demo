@@ -16,7 +16,7 @@ test('testConfig has the fixed test endpoints and accepts overrides', () => {
   const cfg = testConfig();
   assert.equal(cfg.memoryBase, 'https://memory.test');
   assert.equal(cfg.accountBase, 'https://account.test');
-  assert.equal(cfg.rsiBase, 'https://rsi.test/api');
+  assert.equal(cfg.rsiBase, 'https://rsi.cosens.ai/api/rsi');
   assert.equal(cfg.llmBase, 'https://llm.test/v1');
   assert.equal(cfg.llmModel, 'test-model');
   assert.equal(cfg.scopes, 'openid email offline_access memory.read memory.write memory.document.upload vu.manage rsi.read rsi.write llm.invoke');
@@ -141,7 +141,7 @@ test('envFromConfig maps Config to DEMO_* bindings and applies extra', async () 
   assert.equal(env.DEMO_KV, cfg.kv);
   assert.equal(env.DEMO_MEMORY_BASE, 'https://memory.test');
   assert.equal(env.DEMO_ACCOUNT_BASE, 'https://account.test');
-  assert.equal(env.DEMO_RSI_BASE, 'https://rsi.test/api');
+  assert.equal(env.DEMO_RSI_BASE, 'https://rsi.cosens.ai/api/rsi');
   assert.equal(env.DEMO_LLM_BASE, 'https://llm.test/v1');
   assert.equal(env.DEMO_LLM_MODEL, 'test-model');
   assert.equal(env.DEMO_OAUTH_SCOPES, TEST_SCOPES);

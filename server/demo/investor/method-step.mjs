@@ -9,7 +9,7 @@ import {DEFAULT_LOCALE, normalizeLocale, t} from '../../../shared/i18n.mjs';
 import {kvDelete, kvGetJson, kvPutJson} from '../kv.mjs';
 import {demoError, getFile, putFile, saveRun, withRefreshError} from '../runs.mjs';
 import {chat} from '../services/llm.mjs';
-import {createExecution, getExecution, getRecipe, listRecipes, recipeMarkdown, toUpload} from '../services/rsi.mjs';
+import {createExecution, getExecution, getRecipe, listRecipes, recipeMarkdown} from '../services/rsi.mjs';
 import {baseName, checkProjectFile, mimeFor, projectTitle, validateMethodTarget} from './materials.mjs';
 
 export const MAX_ATTEMPTS = 3;
@@ -84,9 +84,12 @@ function describeFailure(exec, locale) {
   return scrubMessage(`RSI execution${exec.id ? ` ${exec.id}` : ''} failed${where}${what ? `: ${what}` : ''}`).slice(0, 300);
 }
 
-/** demo-<vu>-method-<sha16 of slot + files>-<attempt>; a retry always gets a new attempt number. */
-export async function methodKey(vuId, slot, uploads, attempt) {
-  const material = uploads.map(file => `${file.role}\n${file.name}\n${file.encoding}\n${file.content}`).join('\n\n');
+/**
+ * demo-<vu>-method-<sha16 of slot + files>-<attempt>; a retry always gets a new attempt number. A file is its role,
+ * name and the SHA-256 of its content (text or bytes).
+ */
+export async function methodKey(vuId, slot, files, attempt) {
+  const material = (await Promise.all(files.map(async file => `${file.role}\n${file.name}\n${await sha256Hex(file.content)}`))).join('\n\n');
   return `demo-${vuId}-method-${(await sha256Hex(`${slot}\n${material}`)).slice(0, 16)}-${attempt}`;
 }
 
@@ -110,29 +113,28 @@ async function loadRecipe(cfg, token, vuId, recipeId, versionId) {
 }
 
 /**
- * A's learned method as B's recipe file. RSI adds B's version to A's Recipe only when that Recipe has an
+ * A's learned method as B's Recipe (RECIPE.md text). RSI adds B's version to A's Recipe only when that Recipe has an
  * available (active, unarchived) version and refuses the recipe_id otherwise ("base Recipe has no available
  * version"). When A's Recipe did not qualify, B therefore starts a new Recipe from A's produced text.
  */
-async function recipeFileFor(cfg, token, vuId, recipeId, versionId) {
+async function recipeFor(cfg, token, vuId, recipeId, versionId) {
   const {recipe, version} = await loadRecipe(cfg, token, vuId, recipeId, versionId);
   const available = Boolean(recipe.active_version_id) && !recipe.archived_at;
-  return {name: 'RECIPE.md', content: recipeMarkdown(version.content), encoding: 'utf-8', role: 'recipe', ...(available ? {recipe_id: recipeId} : {})};
+  return {name: 'RECIPE.md', content: recipeMarkdown(version.content), ...(available ? {recipe_id: recipeId} : {})};
 }
 
 /** Creates one execution; returns the project patch. Throws on any failure. */
-async function launch(cfg, session, run, slot, attempt, recipeFile, locale) {
+async function launch(cfg, session, run, slot, attempt, recipe, locale) {
   const project = projectOf(run, slot);
-  const uploads = [];
+  const files = [];
   for (const [ref, role] of [[project.bp, 'input'], [project.proposal, 'artifact']]) {
     const file = await getFile(cfg, session.accountId, run.id, ref.fileKey);
     if (!file) throw demoError(409, 'step_not_ready', 'err.project_file_expired', {slot, name: ref.name});
-    uploads.push({...toUpload(ref.name, file.bytes), role});
+    files.push({name: ref.name, content: file.bytes, role});
   }
-  if (recipeFile) uploads.push(recipeFile);
-  const idempotencyKey = await methodKey(run.vuId, slot, uploads, attempt);
+  const idempotencyKey = await methodKey(run.vuId, slot, recipe ? [...files, {...recipe, role: 'recipe'}] : files, attempt);
   const exec = await createExecution(cfg, session.accessToken, run.vuId,
-    {idempotencyKey, context: {name: 'method-context.md', content: methodContext(locale)}, files: uploads});
+    {idempotencyKey, context: {name: 'method-context.md', content: methodContext(locale)}, files, recipe});
   return {executionId: exec.id, attempt, ...progressOf(exec), error: null};
 }
 
@@ -146,14 +148,14 @@ async function launch(cfg, session, run, slot, attempt, recipeFile, locale) {
  */
 async function attemptLaunch(cfg, session, run, slot, attempt, execA, note, locale) {
   try {
-    let recipeFile = null;
+    let recipe = null;
     if (slot === 'B') {
       const source = execA !== undefined
         ? execA
         : await getExecution(cfg, session.accessToken, run.vuId, projectOf(run, 'A').executionId);
-      recipeFile = await recipeFileFor(cfg, session.accessToken, run.vuId, source?.recipe_id ?? null, source?.recipe_version_id);
+      recipe = await recipeFor(cfg, session.accessToken, run.vuId, source?.recipe_id ?? null, source?.recipe_version_id);
     }
-    return {patch: await launch(cfg, session, run, slot, attempt, recipeFile, locale), stop: null};
+    return {patch: await launch(cfg, session, run, slot, attempt, recipe, locale), stop: null};
   } catch (err) {
     if (isAuthError(err)) throw err;
     if (isTransient(err) && !isClientError(err)) {
@@ -301,12 +303,12 @@ export async function startMethod(cfg, session, run, {now = Date.now, locale = D
   const project = nextProject(run);
   if (ACTIVE.has(project.status) || project.status === 'completed') return run;
   const at = now();
-  let recipeFile = null;
+  let recipe = null;
   if (project.slot === 'B') {
     const execA = await getExecution(cfg, session.accessToken, run.vuId, projectOf(run, 'A').executionId);
-    recipeFile = await recipeFileFor(cfg, session.accessToken, run.vuId, execA.recipe_id, execA.recipe_version_id);
+    recipe = await recipeFor(cfg, session.accessToken, run.vuId, execA.recipe_id, execA.recipe_version_id);
   }
-  const patch = await launch(cfg, session, run, project.slot, project.attempt + 1, recipeFile, locale);
+  const patch = await launch(cfg, session, run, project.slot, project.attempt + 1, recipe, locale);
   return saveRun(cfg, session.accountId, run.id, draft => {
     const current = projectOf(draft, project.slot);
     if (current.attempt !== project.attempt) return false;
