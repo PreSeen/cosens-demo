@@ -596,6 +596,20 @@ function retryMemoryFile(name: string): void {
   void withBusy('retry-memory', () => sendMemoryJobs(run.id, [job]));
 }
 
+/** Drops a failed step-1 file so the files left can complete step 1. */
+async function removeMemoryFile(key: string): Promise<void> {
+  const run = state.run;
+  const entry = run?.memory.files.find(f => f.key === key);
+  if (!run || !entry) return;
+  try {
+    applyRun(await api.removeMemoryFile(run.id, key));
+    if (!state.run?.memory.files.some(f => f.name === entry.name)) state.ownFiles.delete(entry.name);
+  } catch (err) {
+    pushAlert('alert.remove_failed', err, { retry: () => { void withBusy('remove-memory', () => removeMemoryFile(key)); } });
+  }
+  schedulePoll();
+}
+
 async function recoverAnalysis(id: string, before: number | null): Promise<Analysis | null> {
   try {
     const { run } = await api.getRun(id);
@@ -820,6 +834,8 @@ document.addEventListener('click', event => {
   if (dismiss) { dropAlert(Number(dismiss.dataset.dismiss)); render(); return; }
   const retryFile = hit('[data-retry-file]');
   if (retryFile) { retryMemoryFile(retryFile.dataset.retryFile ?? ''); return; }
+  const removeFile = hit('[data-remove-file]');
+  if (removeFile) { void withBusy('remove-memory', () => removeMemoryFile(removeFile.dataset.removeFile ?? '')); return; }
   const step = hit('#steps [data-step]');
   if (step) setFocus(Number(step.dataset.step));
 });

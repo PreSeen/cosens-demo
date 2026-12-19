@@ -1,10 +1,11 @@
+// DELETE ?key=: remove one failed step-1 file (see removeMemoryFile).
 // POST: give one file to a step. JSON {group, demoPath} picks a bundled demo file listed in the
 // manifest; multipart (file, group, slot?, role?) uploads the visitor's own file. Type, size,
 // slot and role rules live in materials.mjs and the step modules, which raise the 4xx answers.
 import {json} from '../../../../../../server/demo/http.mjs';
 import {demoError, requireRun} from '../../../../../../server/demo/runs.mjs';
 import {GROUP_IDS, readDemoFile} from '../../../../../../server/demo/investor/materials.mjs';
-import {addMemoryFile} from '../../../../../../server/demo/investor/memory-step.mjs';
+import {addMemoryFile, removeMemoryFile} from '../../../../../../server/demo/investor/memory-step.mjs';
 import {setMethodFile} from '../../../../../../server/demo/investor/method-step.mjs';
 
 export async function onRequestPost(context) {
@@ -15,6 +16,14 @@ export async function onRequestPost(context) {
     ? await addMemoryFile(cfg, session, run, {name: input.name, bytes: input.bytes, source: input.source, locale: context.data.locale})
     : await setMethodFile(cfg, session, run, {group: input.group, slot: input.slot, role: input.role, name: input.name, bytes: input.bytes, locale: context.data.locale});
   return json({run: updated}, 201);
+}
+
+export async function onRequestDelete(context) {
+  const {cfg, session} = context.data;
+  const run = await requireRun(cfg, session.accountId, context.params.id);
+  const key = new URL(context.request.url).searchParams.get('key');
+  if (!key) throw demoError(400, 'invalid_request', 'err.memory_file_key_missing');
+  return json({run: await removeMemoryFile(cfg, session, run, key)});
 }
 
 async function readInput(request, env) {

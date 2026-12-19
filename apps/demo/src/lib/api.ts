@@ -133,6 +133,7 @@ export const api = {
     if (fields.role) form.append('role', fields.role);
     return request<{ run: Run }>(`${runPath(id)}/files`, { method: 'POST', form }).then(r => r.run);
   },
+  removeMemoryFile: (id: string, key: string) => request<{ run: Run }>(`${runPath(id)}/files?key=${enc(key)}`, { method: 'DELETE' }).then(r => r.run),
   startMethod: (id: string) => request<{ run: Run }>(`${runPath(id)}/method`, { method: 'POST', json: {} }).then(r => r.run),
   lastAnalysis: (id: string) => request<{ analysis: Analysis }>(`${runPath(id)}/analysis`).then(r => r.analysis),
 };
