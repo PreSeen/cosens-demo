@@ -142,6 +142,8 @@ export function errorBody(err, locale = DEFAULT_LOCALE) {
     else if (err.status >= 400 && err.status < 500) status = err.status;
     else status = 502;
     const error = {code, message: scrubMessage(message || t('err.service_failed', {service: serviceLabel(service, locale)}, locale))};
+    // Cloudflare may replace a 5xx body with its own error page, so the cause is logged here as well.
+    if (status >= 500) console.error('demo upstream error', JSON.stringify({service, status: err.status, ...error}));
     if (service) error.service = service;
     return {status, body: {error}};
   }
