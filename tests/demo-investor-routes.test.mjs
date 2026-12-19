@@ -175,6 +175,7 @@ test('every investor route answers 401 without a session', async t => {
   [runsRoute.onRequestPost, 'POST', '/api/demo/investor/runs', {}],
   [runRoute.onRequestGet, 'GET', '/api/demo/investor/runs/run_x', {id: 'run_x'}],
   [filesRoute.onRequestPost, 'POST', '/api/demo/investor/runs/run_x/files', {id: 'run_x'}],
+  [filesRoute.onRequestDelete, 'DELETE', '/api/demo/investor/runs/run_x/files?key=demo-x', {id: 'run_x'}],
   [methodRoute.onRequestPost, 'POST', '/api/demo/investor/runs/run_x/method', {id: 'run_x'}],
   [analyzeRoute.onRequestPost, 'POST', '/api/demo/investor/runs/run_x/analyze', {id: 'run_x'}],
   [analysisRoute.onRequestGet, 'GET', '/api/demo/investor/runs/run_x/analysis', {id: 'run_x'}],
@@ -366,6 +367,24 @@ test('POST files uploads a visitor PDF to Memory as a document', async t => {
  const file = (await response.json()).run.memory.files[0];
  assert.equal(file.kind, 'document');
  assert.equal(file.source, 'upload');
+});
+
+test('DELETE files removes a failed step-1 file and refuses one that is not failed', async t => {
+ const {cfg, env} = await setup(t);
+ const now = Date.now();
+ const file = (key, state) => ({key, name: `${key}.md`, source: 'upload', kind: 'text', state, jobId: 'job-1', batchId: null, fileId: null, error: state === 'failed' ? 'rejected' : null, addedAt: now});
+ const run = await seedRun(cfg, baseRun(rid('remove1'), {memory: {files: [file('demo-ok', 'committed'), file('demo-bad', 'failed')], stats: null, startedAt: now, completedAt: null}}));
+ const del = key => send(env, filesRoute.onRequestDelete, {method: 'DELETE', path: `/api/demo/investor/runs/${run.id}/files${key == null ? '' : `?key=${key}`}`, params: {id: run.id}});
+ const kept = await del('demo-ok');
+ assert.equal(kept.response.status, 409);
+ assert.equal((await kept.response.json()).error.code, 'file_not_failed');
+ assert.equal((await del()).response.status, 400);
+ const {response} = await del('demo-bad');
+ assert.equal(response.status, 200);
+ const {run: updated} = await response.json();
+ assert.deepEqual(updated.memory.files.map(f => f.key), ['demo-ok']);
+ assert.equal(typeof updated.memory.completedAt, 'number');
+ assert.equal((await del('demo-bad')).response.status, 404);
 });
 
 test('POST files stores a bundled method file under the slot and role from the manifest', async t => {

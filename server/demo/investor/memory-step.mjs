@@ -3,7 +3,7 @@
 import {ServiceError, scrubMessage} from '../http.mjs';
 import {DEFAULT_LOCALE, t} from '../../../shared/i18n.mjs';
 import {documentStatus, getJob, graphStats, ingest, uploadDocument} from '../services/memory.mjs';
-import {saveRun, withRefreshError} from '../runs.mjs';
+import {demoError, saveRun, withRefreshError} from '../runs.mjs';
 import {baseName, checkMemoryFile, ingestContent, ingestKey, mimeFor} from './materials.mjs';
 
 export const JOB_TIMEOUT_MS = 30 * 60e3;
@@ -85,6 +85,28 @@ export async function addMemoryFile(cfg, session, run, {name, bytes, source, now
     else files.push({...entry});
     if (draft.memory.startedAt == null) draft.memory.startedAt = at;
     draft.memory.completedAt = null;
+    return true;
+  }, {now});
+}
+
+/**
+ * Removes one failed file from step 1, so a file Memory refused does not keep step 3 waiting. Only a failed file
+ * can be removed: nothing of it reached Memory. When every file left is committed, step 1 is complete.
+ */
+export async function removeMemoryFile(cfg, session, run, key, {now = Date.now} = {}) {
+  const check = files => {
+    const file = files.find(f => f.key === key);
+    if (!file) throw demoError(404, 'file_not_found', 'err.memory_file_not_found');
+    if (file.state !== 'failed') throw demoError(409, 'file_not_failed', 'err.memory_file_not_failed');
+  };
+  check(run.memory.files);
+  const at = now();
+  return saveRun(cfg, session.accountId, run.id, draft => {
+    check(draft.memory.files);
+    const memory = draft.memory;
+    memory.files = memory.files.filter(f => f.key !== key);
+    if (!memory.files.length) Object.assign(memory, {startedAt: null, completedAt: null, stats: null});
+    else if (memory.files.every(f => f.state === 'committed') && memory.completedAt == null) memory.completedAt = at;
     return true;
   }, {now});
 }

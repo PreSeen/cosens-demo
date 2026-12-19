@@ -6,7 +6,7 @@ import {ServiceError} from '../server/demo/http.mjs';
 import {kvPutJson} from '../server/demo/kv.mjs';
 import {getRun, newRun, runKey} from '../server/demo/runs.mjs';
 import {
-  JOB_TIMEOUT_MS, MISSING_GRACE_MS, addMemoryFile, documentOutcome, refreshMemory,
+  JOB_TIMEOUT_MS, MISSING_GRACE_MS, addMemoryFile, documentOutcome, refreshMemory, removeMemoryFile,
 } from '../server/demo/investor/memory-step.mjs';
 import {addScrubTerms} from '../server/demo/scrub.mjs';
 
@@ -376,6 +376,65 @@ test('adding a file after completion reopens the step until it is committed', as
     run = await refreshMemory(cfg, session, run, {now: () => 6000});
     assert.equal(run.memory.completedAt, 6000);
     assert.equal(s.statsCalls, 2);
+  } finally {
+    s.fetch.restore();
+  }
+});
+
+test('removing the only failed file completes step 1 when the rest is committed', async () => {
+  const cfg = testConfig();
+  const s = memoryStack();
+  s.ingestQueue.push(() => Response.json({detail: 'rejected'}, {status: 400}));
+  try {
+    let run = await addMemoryFile(cfg, session, await seedRun(cfg), {name: '微信联系人.md', bytes: enc(CONTACTS), source: 'upload'});
+    const failedKey = run.memory.files[0].key;
+    run = await addMemoryFile(cfg, session, run, {name: '储能材料行业交流.md', bytes: enc(MINUTES), source: 'demo'});
+    s.jobs.set('job-2', 'committed');
+    run = await refreshMemory(cfg, session, run, {now: () => 4000});
+    assert.deepEqual(run.memory.files.map(f => f.state), ['failed', 'committed']);
+    assert.equal(run.memory.completedAt, null);
+    run = await removeMemoryFile(cfg, session, run, failedKey, {now: () => 5000});
+    assert.deepEqual(run.memory.files.map(f => f.name), ['储能材料行业交流.md']);
+    assert.equal(run.memory.completedAt, 5000);
+    assert.deepEqual((await getRun(cfg, session.accountId, RUN_ID)).memory.files.map(f => f.name), ['储能材料行业交流.md']);
+    // The next refresh fills in the graph stats.
+    run = await refreshMemory(cfg, session, run, {now: () => 6000});
+    assert.equal(run.memory.completedAt, 5000);
+    assert.equal(s.statsCalls, 1);
+  } finally {
+    s.fetch.restore();
+  }
+});
+
+test('removing a failed file keeps step 1 open while another file is pending, and the last file resets the step', async () => {
+  const cfg = testConfig();
+  const s = memoryStack();
+  s.ingestQueue.push(() => Response.json({detail: 'rejected'}, {status: 400}));
+  try {
+    let run = await addMemoryFile(cfg, session, await seedRun(cfg), {name: '微信联系人.md', bytes: enc(CONTACTS), source: 'upload'});
+    const failedKey = run.memory.files[0].key;
+    run = await addMemoryFile(cfg, session, run, {name: '储能材料行业交流.md', bytes: enc(MINUTES), source: 'demo'});
+    run = await removeMemoryFile(cfg, session, run, failedKey);
+    assert.deepEqual([run.memory.files.length, run.memory.files[0].state, run.memory.completedAt], [1, 'pending', null]);
+
+    s.ingestQueue.push(() => Response.json({detail: 'rejected'}, {status: 400}));
+    const cfg2 = testConfig();
+    let lone = await addMemoryFile(cfg2, session, await seedRun(cfg2), {name: '微信联系人.md', bytes: enc(CONTACTS), source: 'upload'});
+    lone = await removeMemoryFile(cfg2, session, lone, lone.memory.files[0].key);
+    assert.deepEqual([lone.memory.files, lone.memory.startedAt, lone.memory.completedAt], [[], null, null]);
+  } finally {
+    s.fetch.restore();
+  }
+});
+
+test('only a failed file can be removed, and an unknown key is 404', async () => {
+  const cfg = testConfig();
+  const s = memoryStack();
+  try {
+    const run = await addMemoryFile(cfg, session, await seedRun(cfg), {name: '微信联系人.md', bytes: enc(CONTACTS), source: 'demo'});
+    await assert.rejects(removeMemoryFile(cfg, session, run, run.memory.files[0].key), err => err.status === 409 && err.code === 'file_not_failed');
+    await assert.rejects(removeMemoryFile(cfg, session, run, 'demo-missing'), err => err.status === 404 && err.code === 'file_not_found');
+    assert.equal((await getRun(cfg, session.accountId, RUN_ID)).memory.files.length, 1);
   } finally {
     s.fetch.restore();
   }
