@@ -96,7 +96,7 @@ function rejection(err) {
 }
 
 /**
- * Stores the bytes in the file service (POST ${accountBase}/v1/files), then submits the file as a Memory document
+ * Stores the bytes in the file service (POST ${accountBase}/api/v1/files), then submits the file as a Memory document
  * (POST /memory/document/upload, wait 0). The target graph is the VU's context graph because X-Virtual-User-Id is sent.
  * @returns {Promise<{batchId:string, fileId:string, file:Record<string, unknown>}>} file = the batch entry of this file
  *   ({file_id, document_id, status, stage, recall_ready, ...}) at acceptance
