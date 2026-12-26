@@ -7,7 +7,7 @@
     "build": "node scripts/build-demo-data.mjs && npm run build --workspace @cosens/demo && node scripts/copy-public.mjs"
   },
   "dependencies": {
-    "cosens-sdk": "^0.11.2"
+    "cosens-sdk": "^0.11.3"
   },
   "workspaces": [
     "apps/demo"

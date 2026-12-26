@@ -33,7 +33,7 @@ function memoryStack(base = 'https://memory.test') {
   const s = {ingested: [], ingestQueue: [], jobs: new Map(), jobError: null, uploads: [], submitted: [], docs: new Map(), statsCalls: 0, statsError: null};
   const escaped = base.replace(/[./]/g, '\\$&');
   s.fetch = installFetch([
-    {method: 'POST', url: 'https://account.test/v1/files', reply: req => {
+    {method: 'POST', url: 'https://account.test/api/v1/files', reply: req => {
       s.uploads.push(req.headers.get('content-type'));
       return Response.json({data: {file_id: `file_${s.uploads.length}`}}, {status: 201});
     }},

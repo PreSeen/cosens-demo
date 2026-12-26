@@ -135,7 +135,7 @@ test('graphStats returns zeros for an empty graph', async () => {
 
 const BATCH_FILE = {position: 0, file_id: 'file_1', document_id: 'doc_1', status: 'uploaded', stage: 'uploaded', recall_ready: false};
 const uploadRoutes = (memoryBase, memoryReply = () => ({ok: true, batch_id: 'batch_1', files_total: 1, files: [BATCH_FILE], rejected: []})) => [
-  {method: 'POST', url: 'https://account.test/v1/files', reply: () => Response.json({data: {file_id: 'file_1'}}, {status: 201})},
+  {method: 'POST', url: 'https://account.test/api/v1/files', reply: () => Response.json({data: {file_id: 'file_1'}}, {status: 201})},
   {method: 'POST', url: `${memoryBase}/memory/document/upload`, reply: memoryReply},
 ];
 const PDF = {name: '尽调笔记.pdf', bytes: new TextEncoder().encode('%PDF-1.4 test'), mime: 'application/pdf'};
@@ -145,7 +145,7 @@ test('uploadDocument stores the bytes in the file service, then submits the file
   mock = installFetch(uploadRoutes('https://memory.test'));
   assert.deepEqual(await uploadDocument(cfg, 'oauth-token', VU, PDF), {batchId: 'batch_1', fileId: 'file_1', file: BATCH_FILE});
   const [store, submit] = mock.calls;
-  assert.equal(store.url, 'https://account.test/v1/files');
+  assert.equal(store.url, 'https://account.test/api/v1/files');
   assertSdkHeaders(store, false);
   assert.match(store.headers.get('content-type'), /^multipart\/form-data; boundary=/);
   assert.match(store.body, /Content-Disposition: form-data; name="file"; filename="尽调笔记\.pdf"/);
@@ -174,7 +174,7 @@ test('a refused document upload reports the file\'s own reason; a file service r
   await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), err => serviceError('memory', 422, 'UPLOAD_TOO_LARGE')(err)
     && /The file exceeds the document size limit/.test(err.message));
   mock.restore();
-  mock = installFetch([{method: 'POST', url: 'https://account.test/v1/files', reply: () => Response.json({error: {code: 'FILE_TOO_LARGE', message: 'too large'}}, {status: 413})}]);
+  mock = installFetch([{method: 'POST', url: 'https://account.test/api/v1/files', reply: () => Response.json({error: {code: 'FILE_TOO_LARGE', message: 'too large'}}, {status: 413})}]);
   await assert.rejects(uploadDocument(cfg, 'oauth-token', VU, PDF), serviceError('memory', 413, 'FILE_TOO_LARGE'));
   assert.equal(mock.calls.length, 1);
 });
@@ -247,7 +247,7 @@ test('through the gateway, documents go to the file service and the gateway; gra
   assert.equal(mock.calls.length, 0);
   assert.equal((await uploadDocument(cfg, 'oauth-token', VU, PDF)).batchId, 'batch_1');
   assert.deepEqual(await documentStatus(cfg, 'oauth-token', VU, 'batch_1', 'file_1'), BATCH_FILE);
-  assert.deepEqual(mock.calls.map(call => call.url), ['https://account.test/v1/files', 'https://rsi.test/api/memory/document/upload',
+  assert.deepEqual(mock.calls.map(call => call.url), ['https://account.test/api/v1/files', 'https://rsi.test/api/memory/document/upload',
     'https://rsi.test/api/memory/document/batches/batch_1']);
   for (const call of mock.calls) assertSdkHeaders(call, false);
 });
