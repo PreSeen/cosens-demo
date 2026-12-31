@@ -25,19 +25,19 @@ function toVirtualUser(raw) {
   };
 }
 
-/** POST /virtual-users {name} -> VirtualUser (the caller becomes the owner; the SDK trims the name and checks 1-160 characters). */
+/** POST /api/v1/virtual-users {name} -> VirtualUser (the caller becomes the owner; the SDK trims the name and checks 1-160 characters). */
 export async function createVirtualUser(cfg, token, name) {
   const opts = options(cfg, token);
   return toVirtualUser(await callSdk(SERVICE, () => sdkCreate({...opts, name})));
 }
 
-/** GET /virtual-users -> VirtualUser[] (owned and shared, no pagination). */
+/** GET /api/v1/virtual-users -> VirtualUser[] (owned and shared, no pagination). */
 export async function listVirtualUsers(cfg, token) {
   const opts = options(cfg, token);
   return (await callSdk(SERVICE, () => sdkList(opts))).map(toVirtualUser);
 }
 
-/** GET /virtual-users/{vuId} -> VirtualUser (members are dropped). */
+/** GET /api/v1/virtual-users/{vuId} -> VirtualUser (members are dropped). */
 export async function getVirtualUser(cfg, token, vuId) {
   const opts = options(cfg, token);
   return toVirtualUser(await callSdk(SERVICE, () => sdkGet(vuId, opts)));

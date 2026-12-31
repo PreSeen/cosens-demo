@@ -216,7 +216,7 @@ test('GET runs lists only this account, newest first, with the step reached', as
 });
 
 test('POST runs creates a fresh VU in the visitor account and a new run', async t => {
- const {env, fake} = await setup(t, [{method: 'POST', url: 'https://account.test/virtual-users', reply: async req => {
+ const {env, fake} = await setup(t, [{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: async req => {
   const {name} = await req.json();
   return {requestId: 'req-1', timestamp: '2026-11-20T06:30:00Z', error: null,
    data: {vuId: NEW_VU, name, ownerAccountId: ACCOUNT, role: 'owner', createdAt: '2026-11-20T06:30:00Z', updatedAt: '2026-11-20T06:30:00Z'}};
@@ -241,7 +241,7 @@ test('POST runs names the VU in the browser time zone, and in UTC for a zone tha
   return `CoSens Demo · Investor · ${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
  };
  for (const [timeZone, zone] of [['America/Los_Angeles', 'America/Los_Angeles'], ['Asia/Kolkata', 'Asia/Kolkata'], ['Not/AZone', 'UTC'], [42, 'UTC'], [undefined, 'UTC']]) {
-  const {env} = await setup(t, [{method: 'POST', url: 'https://account.test/virtual-users', reply: async req => {
+  const {env} = await setup(t, [{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: async req => {
    const {name} = await req.json();
    return {requestId: 'req-1', timestamp: '2026-11-20T06:30:00Z', error: null,
     data: {vuId: NEW_VU, name, ownerAccountId: ACCOUNT, role: 'owner', createdAt: '2026-11-20T06:30:00Z', updatedAt: '2026-11-20T06:30:00Z'}};
@@ -257,7 +257,7 @@ test('POST runs names the VU in the browser time zone, and in UTC for a zone tha
 });
 
 test('POST runs without a body still creates a run, named in UTC', async t => {
- const {env} = await setup(t, [{method: 'POST', url: 'https://account.test/virtual-users', reply: async req => {
+ const {env} = await setup(t, [{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: async req => {
   const {name} = await req.json();
   return {requestId: 'req-1', timestamp: '2026-11-20T06:30:00Z', error: null,
    data: {vuId: NEW_VU, name, ownerAccountId: ACCOUNT, role: 'owner', createdAt: '2026-11-20T06:30:00Z', updatedAt: '2026-11-20T06:30:00Z'}};
@@ -285,7 +285,7 @@ test('POST runs passes account errors through and creates no run', async t => {
   [403, {code: 'permission_denied', message: 'VU test accounts cannot create virtual users'}, {status: 403, code: 'permission_denied'}],
   [401, {code: 'token_invalid', message: 'bad token'}, {status: 401, code: 'not_authenticated'}],
  ]) {
-  const {cfg, env} = await setup(t, [{method: 'POST', url: 'https://account.test/virtual-users', reply: () => Response.json({data: null, error}, {status})}]);
+  const {cfg, env} = await setup(t, [{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: () => Response.json({data: null, error}, {status})}]);
   const {response} = await send(env, runsRoute.onRequestPost, {method: 'POST', path: '/api/demo/investor/runs', json: {}});
   assert.equal(response.status, expected.status);
   const body = await response.json();
@@ -664,7 +664,7 @@ test('POST analyze still saves the result after the page disconnects', async t =
 // ---- Language: ?lang, the cosens-lang cookie, then SITE_DEFAULT_LOCALE (English) ----
 
 const CJK = /[　-鿿＀-￯]/;
-const vuRoute = () => ({method: 'POST', url: 'https://account.test/virtual-users', reply: async req => {
+const vuRoute = () => ({method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: async req => {
  const {name} = await req.json();
  return {requestId: 'req-1', timestamp: '2026-11-20T06:30:00Z', error: null,
   data: {vuId: NEW_VU, name, ownerAccountId: ACCOUNT, role: 'owner', createdAt: '2026-11-20T06:30:00Z', updatedAt: '2026-11-20T06:30:00Z'}};

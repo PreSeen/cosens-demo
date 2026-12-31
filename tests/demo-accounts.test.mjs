@@ -21,12 +21,12 @@ afterEach(() => { mock?.restore(); mock = null; });
 
 test('createVirtualUser posts the trimmed name with the bearer token and unwraps data', async () => {
   const cfg = testConfig();
-  mock = installFetch([{method: 'POST', url: 'https://account.test/virtual-users', reply: () => envelope({...RAW, members: [{accountId: 'x'}]})}]);
+  mock = installFetch([{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: () => envelope({...RAW, members: [{accountId: 'x'}]})}]);
   const vu = await createVirtualUser(cfg, 'oauth-token', '  CoSens 演示 · 投资人 · 11-20 14:30  ');
   assert.deepEqual(vu, RAW);
   assert.equal(mock.calls.length, 1);
   const call = mock.calls[0];
-  assert.equal(call.url, 'https://account.test/virtual-users');
+  assert.equal(call.url, 'https://account.test/api/v1/virtual-users');
   assert.equal(call.headers.get('authorization'), 'Bearer oauth-token');
   assert.equal(call.headers.get('content-type'), 'application/json');
   assert.equal(call.headers.get('user-agent'), 'cosens-typescript/web');
@@ -46,7 +46,7 @@ test('createVirtualUser rejects empty and over-long names before calling', async
 test('listVirtualUsers returns every VU from the data array', async () => {
   const cfg = testConfig();
   const shared = {...RAW, vuId: 'vu_ffffffffffffffffffffffffffffffff', role: 'read', ownerAccountId: 'acct_other'};
-  mock = installFetch([{method: 'GET', url: 'https://account.test/virtual-users', reply: () => envelope([RAW, shared])}]);
+  mock = installFetch([{method: 'GET', url: 'https://account.test/api/v1/virtual-users', reply: () => envelope([RAW, shared])}]);
   assert.deepEqual(await listVirtualUsers(cfg, 'tok'), [RAW, shared]);
   assert.equal(mock.calls[0].headers.get('authorization'), 'Bearer tok');
   assert.equal(mock.calls[0].body, null);
@@ -54,7 +54,7 @@ test('listVirtualUsers returns every VU from the data array', async () => {
 
 test('listVirtualUsers refuses a non-array data field', async () => {
   const cfg = testConfig();
-  mock = installFetch([{method: 'GET', url: 'https://account.test/virtual-users', reply: () => envelope({items: []})}]);
+  mock = installFetch([{method: 'GET', url: 'https://account.test/api/v1/virtual-users', reply: () => envelope({items: []})}]);
   await assert.rejects(listVirtualUsers(cfg, 'tok'), serviceError('account', 502, 'invalid_response'));
 });
 
@@ -66,18 +66,18 @@ test('a network failure is an account transport error', async () => {
 
 test('getVirtualUser encodes the id and drops members', async () => {
   const cfg = testConfig();
-  mock = installFetch([{method: 'GET', url: `https://account.test/virtual-users/${VU}`, reply: () => envelope({...RAW, members: []})}]);
+  mock = installFetch([{method: 'GET', url: `https://account.test/api/v1/virtual-users/${VU}`, reply: () => envelope({...RAW, members: []})}]);
   assert.deepEqual(await getVirtualUser(cfg, 'tok', VU), RAW);
-  assert.equal(mock.calls[0].url, `https://account.test/virtual-users/${VU}`);
+  assert.equal(mock.calls[0].url, `https://account.test/api/v1/virtual-users/${VU}`);
 });
 
 test('error envelopes map to account ServiceErrors with the upstream status and code', async () => {
   const cfg = testConfig();
   const token = 'oauth-access-token';
   mock = installFetch([
-    {method: 'GET', url: 'https://account.test/virtual-users', reply: () => failure(401, 'token_invalid', 'Token is invalid')},
+    {method: 'GET', url: 'https://account.test/api/v1/virtual-users', reply: () => failure(401, 'token_invalid', 'Token is invalid')},
     {method: 'GET', url: /\/virtual-users\/vu_/, reply: () => failure(404, 'virtual_user_not_found', 'Virtual User was not found')},
-    {method: 'POST', url: 'https://account.test/virtual-users', reply: () => failure(403, 'permission_denied', 'denied')},
+    {method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: () => failure(403, 'permission_denied', 'denied')},
   ]);
   await assert.rejects(listVirtualUsers(cfg, token), serviceError('account', 401, 'token_invalid'));
   await assert.rejects(getVirtualUser(cfg, token, VU), serviceError('account', 404, 'virtual_user_not_found'));
@@ -87,7 +87,7 @@ test('error envelopes map to account ServiceErrors with the upstream status and 
 test('a 200 envelope carrying an error or no vuId is not accepted', async () => {
   const cfg = testConfig();
   let reply = {requestId: 'r', data: null, error: {code: 'virtual_user_name_invalid', message: 'bad'}};
-  mock = installFetch([{method: 'POST', url: 'https://account.test/virtual-users', reply: () => reply}]);
+  mock = installFetch([{method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: () => reply}]);
   await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 502, 'virtual_user_name_invalid'));
   reply = envelope({name: 'no id'});
   await assert.rejects(createVirtualUser(cfg, 'tok', 'n'), serviceError('account', 502, 'invalid_response'));

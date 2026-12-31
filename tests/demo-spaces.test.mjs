@@ -17,9 +17,9 @@ const OWN = vuId(1), SHARED_WRITE = vuId(2), SHARED_READ = vuId(3), OLD_DEMO = v
 const vu = (id, role, createdAt, name = `空间 ${id.slice(3, 7)}`) => ({vuId: id, name, ownerAccountId: role === 'owner' ? ACCOUNT : 'acct_other', role, createdAt, updatedAt: createdAt});
 const envelope = data => ({requestId: 'req-1', timestamp: '2026-11-22T06:30:00Z', data, error: null});
 const failure = (status, code, message) => Response.json({requestId: 'req-2', timestamp: '2026-11-22T06:30:00Z', data: null, error: {code, message}}, {status});
-const LIST_URL = 'https://account.test/virtual-users';
+const LIST_URL = 'https://account.test/api/v1/virtual-users';
 const listRoute = reply => ({method: 'GET', url: LIST_URL, reply});
-const getRoute = reply => ({method: 'GET', url: /^https:\/\/account\.test\/virtual-users\/vu_/, reply});
+const getRoute = reply => ({method: 'GET', url: /^https:\/\/account\.test\/api\/v1\/virtual-users\/vu_/, reply});
 const createRoute = reply => ({method: 'POST', url: LIST_URL, reply});
 const ALL = [
   vu(OWN, 'owner', '2026-11-21T08:00:00Z', '我的工作记忆'),
@@ -159,7 +159,7 @@ test('POST runs with vuId starts the run in that VU without creating one', async
     assert.equal(run.vuId, space.vuId);
     assert.equal(run.vuName, space.name);
     assert.equal(run.space, 'existing');
-    assert.deepEqual(mock.calls.map(call => `${call.method} ${new URL(call.url).pathname}`), [`GET /virtual-users/${space.vuId}`]);
+    assert.deepEqual(mock.calls.map(call => `${call.method} ${new URL(call.url).pathname}`), [`GET /api/v1/virtual-users/${space.vuId}`]);
     assert.deepEqual(await kvGetJson(cfg.kv, indexKey(ACCOUNT)), [run.id]);
     const listed = await (await send(env, runsRoute.onRequestGet, {path: '/api/demo/investor/runs'})).json();
     assert.deepEqual(listed.runs.map(r => [r.id, r.vuId, r.space]), [[run.id, space.vuId, 'existing']]);
