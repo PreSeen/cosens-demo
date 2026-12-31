@@ -17,7 +17,7 @@ const NAME = 'CoSens Demo · Investor · 11-20 14:30';
 const failsWith = (status, code) => err => err instanceof ServiceError && err.status === status && err.code === code;
 
 function accountRoute(seen, reply) {
-  return {method: 'POST', url: 'https://account.test/virtual-users', reply: async req => {
+  return {method: 'POST', url: 'https://account.test/api/v1/virtual-users', reply: async req => {
     const body = JSON.parse(await req.text());
     seen.push({body, auth: req.headers.get('authorization')});
     if (reply) return reply();
